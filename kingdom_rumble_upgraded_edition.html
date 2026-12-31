@@ -160,6 +160,32 @@
       <!-- Subtle Toast Notification -->
       <div id="toastMsg" class="hud-chrome hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 glass-pill rounded-full px-4 py-1.5 text-xs font-semibold text-amber-100 whitespace-nowrap pointer-events-none"></div>
 
+      <!-- Compact On-Screen Viewer Guide (How to Join + 4 Gift Tiers) -->
+      <div id="viewerGuide" class="hud-chrome absolute bottom-2.5 inset-x-2.5 z-20 glass-pill rounded-xl px-2.5 py-2 pointer-events-none">
+        <div class="flex items-center justify-between gap-2 text-[9.5px] font-bold text-purple-100 border-b border-amber-400/20 pb-1 mb-1">
+          <span><span class="text-amber-300">JOIN:</span> Comment / Like / Follow</span>
+          <span class="text-amber-200/90">Tap ❤️ to Power Up &amp; Clash!</span>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5 text-center text-[9px] leading-tight">
+          <div class="rounded-lg bg-black/45 border border-cyan-400/30 px-1 py-1">
+            <div class="font-extrabold text-cyan-200">🌹 Rose (1)</div>
+            <div class="text-slate-200">+Speed &amp; Blade</div>
+          </div>
+          <div class="rounded-lg bg-black/45 border border-amber-400/35 px-1 py-1">
+            <div class="font-extrabold text-amber-200">🍩 Donut (30)</div>
+            <div class="text-slate-200">Shockwave Push</div>
+          </div>
+          <div class="rounded-lg bg-black/45 border border-purple-400/40 px-1 py-1">
+            <div class="font-extrabold text-purple-200">👑 Crown (99+)</div>
+            <div class="text-slate-200">2x Power &amp; Aura</div>
+          </div>
+          <div class="rounded-lg bg-black/45 border border-rose-400/45 px-1 py-1">
+            <div class="font-extrabold text-rose-200">🐉 Galaxy (1K)</div>
+            <div class="text-slate-200">TITAN 6-Sword!</div>
+          </div>
+        </div>
+      </div>
+
       <!-- Round Winner Podium Overlay -->
       <div id="podiumOverlay" class="hidden absolute inset-0 z-40 bg-black/75 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center">
         <div class="text-xs font-extrabold uppercase tracking-[0.25em] text-amber-300 mb-1">Round Complete</div>
@@ -433,6 +459,14 @@
         setTimeout(() => playTone(640, 960, 0.28, 'triangle', 0.2), 140);
       }
 
+      function sfxBladeClash() {
+        const now = performance.now();
+        if (now - (state.audio.lastBladeAt || 0) < 110) return;
+        state.audio.lastBladeAt = now;
+        playTone(1480, 920, 0.08, 'sine', 0.09);
+        playTone(2210, 1650, 0.06, 'triangle', 0.06);
+      }
+
       function getSizeTier(score) {
         if (score >= 10000) return 3; // TITAN
         if (score >= 2000) return 2;  // WARLORD
@@ -620,17 +654,23 @@
       function handleKnockout(victim, killer) {
         if (victim.koState !== 'alive') return;
         const streakBonus = killer && killer.streak >= 3 ? 1.5 : 1;
-        const bounty = Math.max(5, Math.round(victim.baseScore * 0.25 * (state.chanceSecondsLeft > 0 ? 2 : 1) * streakBonus));
+        const victimKillPoints = Math.max(0, victim.kos || 0);
+        const bounty = Math.max(
+          5,
+          Math.round((victim.baseScore * 0.25 + victimKillPoints * 15) * (state.chanceSecondsLeft > 0 ? 2 : 1) * streakBonus)
+        );
         if (killer && killer.id !== victim.id) {
           killer.score += bounty;
-          killer.kos = (killer.kos || 0) + 1;
+          killer.kos = (killer.kos || 0) + 1 + victimKillPoints; // Gain opponent's kill points
           killer.streak = (killer.streak || 0) + 1;
           killer.radius = computeRadius(killer.score);
           killer.pulse = 1.0;
           checkTierUp(killer);
-          spawnFloatingText(killer.x, killer.y - killer.radius - 6, `+${bounty} KO`, '#4ade80');
+          const kpText = victimKillPoints > 0 ? ` (+${1 + victimKillPoints} KP)` : '';
+          spawnFloatingText(killer.x, killer.y - killer.radius - 6, `+${bounty} KO${kpText}`, '#4ade80');
         }
 
+        victim.kos = 0;
         victim.streak = 0;
         state.stats.totalKos += 1;
         state.screenShake = Math.max(state.screenShake, victim.radius >= 30 ? 8 : 4);
@@ -708,6 +748,9 @@
         b.flash = Math.max(b.flash, 0.55);
 
         sfxHit(relSpeed, Math.max(a.radius, b.radius));
+        if ((a.tier || 0) >= 1 && (b.tier || 0) >= 1) {
+          sfxBladeClash();
+        }
         if (a.radius >= 32 && b.radius >= 32) {
           state.screenShake = Math.max(state.screenShake, 6);
         }
@@ -894,7 +937,7 @@
         const isSuddenDeath = state.roundSecondsLeft <= 60;
         const shrinkFactor = isSuddenDeath ? Math.min(1, (60 - state.roundSecondsLeft) / 60) : 0;
         const padTop = 144 + shrinkFactor * 48;
-        const padBottom = 26 + shrinkFactor * 48;
+        const padBottom = 86 + shrinkFactor * 36;
         const padSide = 10 + shrinkFactor * Math.min(86, state.width * 0.16);
         const damping = Math.pow(0.88, dt * 60);
 
@@ -1101,7 +1144,7 @@
         if (state.roundSecondsLeft <= 60) {
           const sf = Math.min(1, (60 - state.roundSecondsLeft) / 60);
           const pt = 144 + sf * 48;
-          const pb = 26 + sf * 48;
+          const pb = 86 + sf * 36;
           const ps = 10 + sf * Math.min(86, state.width * 0.16);
           ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)';
           ctx.lineWidth = 3;
@@ -1200,10 +1243,90 @@
             ctx.fillStyle = isLeader ? '#fde68a' : '#f8fafc';
             ctx.fillText(formatScore(t.score), t.x, t.y + r * 0.52);
           }
+
+          // Compact name + remaining points pill directly below every player's bubble
+          const labelY = t.y + r + (isLeader ? 11 : 9);
+          ctx.font = '800 9px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+          ctx.lineWidth = 3;
+          const shortName = t.handle.replace(/^@/, '').slice(0, 8);
+          const ptsText = `${formatScore(t.score)}${t.kos > 0 ? ` · ${t.kos}K` : ''}`;
+          ctx.strokeText(shortName, t.x, labelY);
+          ctx.fillStyle = isLeader ? '#fde68a' : '#f1f5f9';
+          ctx.fillText(shortName, t.x, labelY);
+
+          ctx.font = '800 8.5px Inter, sans-serif';
+          ctx.strokeText(ptsText, t.x, labelY + 9);
+          ctx.fillStyle = t.score <= 30 ? '#fda4af' : '#86efac';
+          ctx.fillText(ptsText, t.x, labelY + 9);
+
           if (isLeader) {
             ctx.font = '14px sans-serif';
             ctx.textAlign = 'center';
             ctx.fillText('👑', t.x, t.y - r - 6);
+          }
+
+          // Procedural Orbiting Anime Weapons (Zero External Images)
+          const tier = t.tier || 0;
+          const orbitRadius = r + (tier >= 3 ? 11 : tier >= 2 ? 9 : 7);
+          const weaponCount = tier >= 3 ? 6 : tier === 2 ? 3 : tier === 1 ? 2 : (isLeader ? 2 : 1);
+          const spinSpeed = tier >= 3 ? 2.6 : tier === 2 ? 2.2 : 1.7;
+          const phase = nowSec * spinSpeed + (t.handle.charCodeAt(0) || 0) * 0.35;
+          const weaponColor = tier >= 3 ? '#fb7185' : tier === 2 ? '#c084fc' : tier === 1 ? '#38bdf8' : 'rgba(226,232,240,0.72)';
+
+          for (let w = 0; w < weaponCount; w++) {
+            const ang = phase + (Math.PI * 2 * w) / weaponCount;
+            const wx = t.x + Math.cos(ang) * orbitRadius;
+            const wy = t.y + Math.sin(ang) * orbitRadius;
+            ctx.save();
+            ctx.translate(wx, wy);
+            ctx.rotate(ang + Math.PI * 0.5);
+            ctx.strokeStyle = weaponColor;
+            ctx.fillStyle = weaponColor;
+
+            if (tier >= 3) {
+              // TITAN: glowing anime longsword halo
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(0, -11);
+              ctx.lineTo(2.4, 3);
+              ctx.lineTo(0, 6);
+              ctx.lineTo(-2.4, 3);
+              ctx.closePath();
+              ctx.fill();
+              ctx.fillStyle = '#fde68a';
+              ctx.fillRect(-4, 2, 8, 1.8);
+            } else if (tier === 2) {
+              // WARLORD: curved energy scythe blade
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(-4, 4);
+              ctx.quadraticCurveTo(0, -9, 7, -4);
+              ctx.stroke();
+            } else if (tier === 1 || isLeader) {
+              // GIANT: sleek dual katana
+              ctx.lineWidth = 1.8;
+              ctx.beginPath();
+              ctx.moveTo(0, -8);
+              ctx.lineTo(0, 5);
+              ctx.stroke();
+              ctx.strokeStyle = '#fde68a';
+              ctx.beginPath();
+              ctx.moveTo(-3, 2);
+              ctx.lineTo(3, 2);
+              ctx.stroke();
+            } else {
+              // Starter: mini kunai spark
+              ctx.beginPath();
+              ctx.moveTo(0, -4.5);
+              ctx.lineTo(2, 2);
+              ctx.lineTo(-2, 2);
+              ctx.closePath();
+              ctx.fill();
+            }
+            ctx.restore();
           }
         }
 
