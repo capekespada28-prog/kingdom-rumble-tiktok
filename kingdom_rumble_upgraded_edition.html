@@ -276,7 +276,12 @@
               <div>Rounds: <strong id="statRounds" class="text-amber-300">0</strong> · KOs: <strong id="statKos" class="text-rose-300">0</strong></div>
               <div>Total Events: <strong id="statEvents" class="text-amber-300">0</strong></div>
             </div>
-            <button id="clearStatsBtn" type="button" class="rounded-lg px-2 py-1 bg-white/10 hover:bg-white/20 text-slate-200">Clear Storage</button>
+            <div class="flex items-center gap-1.5">
+              <button id="exportStatsBtn" type="button" class="rounded-lg px-2 py-1 bg-amber-500/20 border border-amber-400/35 hover:bg-amber-500/35 text-amber-200 font-semibold">Export</button>
+              <button id="importStatsBtn" type="button" class="rounded-lg px-2 py-1 bg-emerald-500/20 border border-emerald-400/35 hover:bg-emerald-500/35 text-emerald-200 font-semibold">Import</button>
+              <input id="importStatsFile" type="file" accept=".json,application/json" class="hidden" />
+              <button id="clearStatsBtn" type="button" class="rounded-lg px-2 py-1 bg-white/10 hover:bg-white/20 text-slate-200">Clear</button>
+            </div>
           </section>
         </div>
       </aside>
@@ -1608,6 +1613,59 @@
           state.stats = { roundsCompleted: 0, totalEvents: 0, totalKos: 0, allTimeTopScore: 0 };
           savePersistentStats();
           showToast('Saved stats cleared.');
+        });
+
+        // One-click Export / Import Stats JSON for GitHub backups (data/stats-backup.json)
+        document.getElementById('exportStatsBtn').addEventListener('click', () => {
+          try {
+            const payload = {
+              exportedAt: new Date().toISOString(),
+              stats: state.stats,
+              roundSecondsLeft: Math.ceil(state.roundSecondsLeft)
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'stats-backup.json';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            showToast('Exported stats-backup.json');
+          } catch (_) {
+            showToast('Export failed.');
+          }
+        });
+
+        const importFileInput = document.getElementById('importStatsFile');
+        document.getElementById('importStatsBtn').addEventListener('click', () => {
+          importFileInput.value = '';
+          importFileInput.click();
+        });
+        importFileInput.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(String(reader.result || '{}'));
+              if (parsed && parsed.stats) {
+                state.stats.roundsCompleted = Number(parsed.stats.roundsCompleted) || 0;
+                state.stats.totalEvents = Number(parsed.stats.totalEvents) || 0;
+                state.stats.totalKos = Number(parsed.stats.totalKos) || 0;
+                state.stats.allTimeTopScore = Number(parsed.stats.allTimeTopScore) || 0;
+              }
+              if (typeof parsed.roundSecondsLeft === 'number' && parsed.roundSecondsLeft > 0) {
+                state.roundSecondsLeft = Math.min(7200, Math.floor(parsed.roundSecondsLeft));
+              }
+              savePersistentStats();
+              showToast('Imported stats backup successfully.');
+            } catch (_) {
+              showToast('Invalid JSON backup file.');
+            }
+          };
+          reader.readAsText(file);
         });
 
         window.addEventListener('keydown', (e) => {
