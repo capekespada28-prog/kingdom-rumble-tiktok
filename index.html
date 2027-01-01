@@ -159,15 +159,15 @@
             <div class="text-slate-200">+Speed &amp; Blade</div>
           </div>
           <div class="rounded-lg bg-black/45 border border-amber-400/35 px-1 py-1">
-            <div class="font-extrabold text-amber-200">🍩 Donut (30)</div>
+            <div class="font-extrabold text-amber-200">🍩 Doughnut (30)</div>
             <div class="text-slate-200">Shockwave Push</div>
           </div>
           <div class="rounded-lg bg-black/45 border border-purple-400/40 px-1 py-1">
-            <div class="font-extrabold text-purple-200">👑 Crown (99+)</div>
+            <div class="font-extrabold text-purple-200">👑 Crown (99)</div>
             <div class="text-slate-200">2x Power &amp; Aura</div>
           </div>
           <div class="rounded-lg bg-black/45 border border-rose-400/45 px-1 py-1">
-            <div class="font-extrabold text-rose-200">🐉 Galaxy (1K)</div>
+            <div class="font-extrabold text-rose-200">🥊 Gloves (299)</div>
             <div class="text-slate-200">TITAN 6-Sword!</div>
           </div>
         </div>
@@ -579,6 +579,7 @@
             streak: 0,
             weaponStyle: weaponStyle || null,
             weaponAngle: Math.random() * Math.PI * 2,
+            spinBoost: 0,
             hitFlash: 0,
             pulse: 0.9,
             findPulse: 0,
@@ -654,34 +655,63 @@
         }
       }
 
-      function applyCombatClash(a, b, impact) {
+      function applyCombatClash(a, b, impact = 100) {
         const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
-        const now = performance.now();
-        const last = state.pairCooldowns.get(pairKey) || 0;
-        if (now - last < state.combat.hitCd * 1000) return;
+        const now = performance.now() / 1000;
+        const lastHit = state.pairCooldowns.get(pairKey) || 0;
+        if (now - lastHit < state.combat.hitCd) return;
         state.pairCooldowns.set(pairKey, now);
 
-        const chanceMult = state.chanceSecondsLeft > 0 ? 2 : 1;
-        const baseDmg = Math.max(4, Math.min(48, Math.round((impact * 0.09 + 6) * state.combat.dmgMult * chanceMult)));
+        // Keep cooldown map compact for 24/7 streams
+        if (state.pairCooldowns.size > 600) {
+          state.pairCooldowns.clear();
+        }
 
-        const aBonus = a.tier * 4 + (a.isBoss ? 14 : 0);
-        const bBonus = b.tier * 4 + (b.isBoss ? 14 : 0);
-        const dmgToB = Math.max(2, baseDmg + aBonus);
-        const dmgToA = Math.max(2, baseDmg + bBonus);
+        const mult = (state.chanceSecondsLeft > 0 ? 2 : 1) * state.combat.dmgMult;
+        const dmg = Math.max(4, Math.round((impact * 0.08 + 6) * mult));
+        const steal = Math.round(dmg * (state.combat.stealPct / 100));
 
-        a.score = Math.max(0, a.score - dmgToA);
-        b.score = Math.max(0, b.score - dmgToB);
-
-        const stealFrac = state.combat.stealPct / 100;
-        const stealA = Math.round(dmgToB * stealFrac);
-        const stealB = Math.round(dmgToA * stealFrac);
-        a.score += stealA;
-        b.score += stealB;
+        if (a.score >= b.score) {
+          b.score = Math.max(0, b.score - dmg);
+          a.score = Math.max(0, a.score + steal);
+          spawnFloatingText(b.x, b.y - b.r - 8, `-${dmg}`, '#fda4af', 10);
+        } else {
+          a.score = Math.max(0, a.score - dmg);
+          b.score = Math.max(0, b.score + steal);
+          spawnFloatingText(a.x, a.y - a.r - 8, `-${dmg}`, '#fda4af', 10);
+        }
 
         a.r = computeRadius(a.score, a.isBoss);
         b.r = computeRadius(b.score, b.isBoss);
-        a.hitFlash = 0.12;
-        b.hitFlash = 0.12;
+        a.hitFlash = 0.14;
+        b.hitFlash = 0.14;
+        a.spinBoost = Math.min(18, (a.spinBoost || 0) + 9);
+        b.spinBoost = Math.min(18, (b.spinBoost || 0) + 9);
+
+        // Contact sparks (Beyblade friction burst)
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        const sparkCount = impact > 180 ? 10 : 5;
+        for (let i = 0; i < sparkCount; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 110 + Math.random() * 210;
+          state.particles.push({
+            x: mx,
+            y: my,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            r: 1.5 + Math.random() * 2.2,
+            color: i % 2 === 0 ? '#fef08a' : '#ffffff',
+            life: 0.22 + Math.random() * 0.12,
+            maxLife: 0.34
+          });
+        }
+
+        if (impact > 180) {
+          state.shakeTime = Math.max(state.shakeTime, 0.08);
+          state.shakeMag = Math.max(state.shakeMag, 3.2);
+          addShockwave(mx, my, 46, '#fde68a');
+        }
 
         if (a.tier >= 1 && b.tier >= 1) sfxBladeClash();
         else sfxHit(a.tier >= 2 || b.tier >= 2 || impact > 180);
@@ -715,9 +745,10 @@
             tok.findPulse = 1.6;
           } else if (type === 'gift') {
             const coins = Math.max(1, Number(ev.coins || ev.deltaScore || ev.diamondCount) || 30);
-            const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: coins * 8 * mult });
-            addShockwave(tok.x, tok.y, coins >= 99 ? 160 : 95, coins >= 99 ? '#f5c84c' : '#38bdf8');
-            spawnFloatingText(tok.x, tok.y - tok.r - 12, `+${fmtNum(coins * 8 * mult)}`, '#38bdf8', 12);
+            const bonus = coins >= 299 ? 10500 : coins * 12;
+            const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: bonus * mult });
+            addShockwave(tok.x, tok.y, coins >= 299 ? 210 : coins >= 99 ? 160 : 95, coins >= 299 ? '#f43f5e' : coins >= 99 ? '#f5c84c' : '#38bdf8');
+            spawnFloatingText(tok.x, tok.y - tok.r - 12, `+${fmtNum(bonus * mult)}`, coins >= 299 ? '#fda4af' : '#38bdf8', coins >= 299 ? 14 : 12);
           } else if (type === 'chat') {
             const msg = String(ev.message || ev.comment || '').trim().toLowerCase();
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: 5 * mult });
@@ -814,7 +845,8 @@
           t.y += t.vy * dt;
           t.vx *= 0.992;
           t.vy *= 0.992;
-          t.weaponAngle += (t.isBoss ? 2.4 : 1.7 + t.tier * 0.45) * dt;
+          if (t.spinBoost > 0) t.spinBoost = Math.max(0, t.spinBoost - dt * 14);
+          t.weaponAngle += (t.isBoss ? 2.4 : 1.7 + t.tier * 0.45 + (t.spinBoost || 0)) * dt;
           if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt);
           if (t.pulse > 0) t.pulse = Math.max(0, t.pulse - dt * 2);
           if (t.findPulse > 0) t.findPulse = Math.max(0, t.findPulse - dt);
@@ -865,11 +897,19 @@
                   const dvy = b.vy - a.vy;
                   const relVel = dvx * nx + dvy * ny;
                   if (relVel < 0) {
-                    const impulse = relVel * -1.05;
-                    a.vx -= nx * impulse * 0.5;
-                    a.vy -= ny * impulse * 0.5;
-                    b.vx += nx * impulse * 0.5;
-                    b.vy += ny * impulse * 0.5;
+                    // Beyblade-style high-energy elastic bounce + slight tangential kick
+                    const bounce = 1.65;
+                    const minRecoil = 155;
+                    const rawImpulse = Math.max(minRecoil, -relVel * bounce);
+                    const impulse = Math.min(480, rawImpulse);
+                    const tangentX = -ny;
+                    const tangentY = nx;
+                    const spinKick = (Math.random() - 0.5) * 70;
+
+                    a.vx -= nx * impulse * 0.55 - tangentX * spinKick;
+                    a.vy -= ny * impulse * 0.55 - tangentY * spinKick;
+                    b.vx += nx * impulse * 0.55 + tangentX * spinKick;
+                    b.vy += ny * impulse * 0.55 + tangentY * spinKick;
                     applyCombatClash(a, b, impulse);
                   }
                 }
