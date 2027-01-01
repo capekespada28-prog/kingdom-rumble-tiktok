@@ -1623,14 +1623,15 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.8.2';
+      const VERSION = 'v2.8.3';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
       // fairness: tune here
       const FAIR = { shieldNew: 6, shieldKo: 4, weakBelow: 300, weakDamage: 0.5, // new and small fighters last longer
-        upset: 0.25, upsetPart: 0.005, upsetSteal: 0.3, kingSteal: 0.6,           // the smaller one can win a clash; hits on #1 pay double
+        upset: 0.2, upsetPart: 0.0025, upsetSteal: 0.3, kingSteal: 0.6,           // the smaller one can win a clash; hits on #1 pay double
+        tapGuard: 4, tapDamage: 0.3, // for 4s after tapping, clashes take only 30%, so taps show up as HP
         dashSeconds: 0.7, dashSpeed: 340 };
       const IS_TEST = /test\.html$/i.test(window.location.pathname);
       // SANDBOX: test.html without ?mode=live. Everything else is SAFE, always: only comments join,
@@ -2395,8 +2396,9 @@
         const dashes = (t) => t.dashT > 0;
         const upset = dashes(small) !== dashes(big) ? dashes(small) : Math.random() < FAIR.upset;
         const winner = upset ? small : big, loser = upset ? big : small;
-        const hit = upset ? Math.round(Math.max(dmg, big.score * FAIR.upsetPart))
+        const full = upset ? Math.round(Math.max(dmg, big.score * FAIR.upsetPart))
           : loser.score < FAIR.weakBelow ? Math.max(2, Math.round(dmg * FAIR.weakDamage)) : dmg;
+        const hit = performance.now() < (loser.tapUntil || 0) ? Math.max(2, Math.round(full * FAIR.tapDamage)) : full;
         const king = upset && loser.id === state.crownLeaderId;
         const gain = upset ? Math.round(hit * (king ? FAIR.kingSteal : FAIR.upsetSteal)) : steal;
         loser.score = Math.max(0, loser.score - hit);
@@ -2588,7 +2590,7 @@
       }
 
       // Taps never stop counting. The first TAP_FULL each round give 1 HP each; after that each one gives a little less:
-      // 300 taps = 300 HP, 1,000 = 661, 3,000 = 990, 10,000 = 1,351.
+      // 300 taps = 300 HP, 1,000 = 661, 3,000 = 1,165, 10,000 = 2,915.
       const TAP_FULL = Math.max(1, Number(URL_PARAMS.get('taps')) || 300);
       // Second way in: a viewer who isn't playing joins after this many taps (0 = comments only).
       const TAP_JOIN = URL_PARAMS.has('tapjoin') ? Math.max(0, Number(URL_PARAMS.get('tapjoin')) || 0) : 10;
@@ -2603,12 +2605,15 @@
         return null;
       }
       const taps = new Map(); // userId -> { n: taps this round, part: HP not yet paid out }
-      const tapHp = (n) => n <= TAP_FULL ? n : TAP_FULL * (1 + Math.log(n / TAP_FULL));
+      const TAP_SLOW = TAP_FULL * 4; // from here on every tap gives a steady quarter HP, so tapping never stops working
+      const tapHp = (n) => n <= TAP_FULL ? n : n <= TAP_SLOW ? TAP_FULL * (1 + Math.log(n / TAP_FULL))
+        : TAP_FULL * (1 + Math.log(4)) + (n - TAP_SLOW) * 0.25;
       function addTaps(t, count, mult) {
         const r = taps.get(t.id) || { n: 0, part: 0 };
         const gain = (tapHp(r.n + count) - tapHp(r.n)) * mult + r.part + 1e-9;
         const hp = Math.floor(gain);
         taps.set(t.id, { n: r.n + count, part: gain - hp });
+        t.tapUntil = performance.now() + FAIR.tapGuard * 1000;
         t.findPulse = 1.6;
         if (hp < 1) return;
         upsertToken({ userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, deltaScore: hp });
