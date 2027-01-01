@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v3.4';
+      const VERSION = 'v3.5';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -2749,7 +2749,7 @@
           if (i >= 0) sayThanks(wishes.splice(i, 1)[0]);
         } else if (cmd === 'next') {
           if (state.phase === 'ROUND_END') nextRound();
-        } else if (cmd === 'boss') queueBoss();
+        } else if (cmd === 'boss') callBoss();
         else if (cmd === 'pause') state.pauseT = PAUSE_SECONDS;
         else if (cmd === 'resume') state.pauseT = 0;
         tellHost();
@@ -2879,6 +2879,15 @@
       let raidSize = 1; // bosses in the current raid
       function bossCount() { let n = 0; for (const b of BOSSES) if (state.tokens.has(b[0])) n++; return n; }
       function queueBoss() { if (!bossCount()) bossPending = true; }
+      // the host's !boss always gets an answer on screen, even when no raid can start yet
+      function callBoss() {
+        if (state.phase !== 'PLAY' || bossWarn > 0) return; // the winners screen, or the warning is already up
+        if (bossCount()) { announce('A boss raid is already on!'); return; }
+        if (state.timeLeft <= BOSS.notInLastSec) { announce(`No boss raid in the last ${fmtClock(BOSS.notInLastSec).replace(/^0/, '')}`); return; }
+        queueBoss();
+        const opens = state.roundDuration - BOSS.notBeforeSec;
+        if (state.timeLeft > opens) announce(`Boss raid at ${fmtClock(opens)}`);
+      }
       function resetBoss() { bossPending = wavePending = waveNext = false; bossWarn = 0; bossLeft = 0; raidSize = 1; }
 
       const playerCount = () => state.tokens.size - bossCount();
