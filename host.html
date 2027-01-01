@@ -49,13 +49,13 @@
   const $ = (id) => document.getElementById(id);
   // same rules as GIFT_RULES in the game; used only when the game can't be reached from this browser
   const RULES = {
-    weapon: { ids: [5655], names: ['rose'],         coins: 1,  label: 'Change weapon' },
-    drop:   { ids: [],     names: ['finger heart'], coins: 5,  label: 'Drop weapons' },
-    grow:   { ids: [],     names: [],               coins: 10, label: 'Grow big' }
+    spin:   { ids: [5655], names: ['rose'],         coins: 1,  label: 'Blade Spin' },
+    shake:  { ids: [],     names: ['finger heart'], coins: 5,  label: 'Arena Shake' },
+    grow:   { ids: [],     names: [],               coins: 10, label: 'Grow Big' }
   };
   const SAY = {
-    weapon: 'Say their name and the new look is theirs. Damage stays the same.',
-    drop: 'Tell everyone weapons go away for 15 seconds.',
+    spin: 'Their blades spin fast and glow for 10 seconds. Damage stays the same.',
+    shake: 'The arena shakes for 3 seconds. Nobody is hurt.',
     grow: 'They look like a giant for 20 seconds. HP and damage stay the same.',
     thanks: 'Not a wish. Thank them out loud.'
   };

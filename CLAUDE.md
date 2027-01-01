@@ -27,10 +27,10 @@ Each game file is self-contained, with Tailwind already compiled in. New utility
 - Crowd mode turns on above 30 players and off at 24 or fewer.
 - At most 100 fight at once; others wait in line. While there is a line, a KO removes the fighter and the next one enters. The removed player comments to rejoin at the back.
 - A new round spawns only viewers seen in the last 5 minutes (any event counts). People who left must never stay as fighters, because that can look like fake activity. TikTok sends no leave event, so this is a time limit.
-- The boss is a timed raid that can't KO players. It must not overpower them early in a round.
+- The boss is a timed raid that can't KO players. It must not overpower them early in a round. It never appears without players and never counts as one.
 - No team battle mode.
 - **Safe mode:** never prompt for taps or gifts, never show coin prices, and never give power or rewards for them. No bots. Only comments join. `index.html` and any `?mode=live` page are always safe.
-- **Wishes:** a gift never acts by itself. It joins a list and the host picks Do it or Skip, because TikTok's rules forbid gifts that trigger automatic game actions. No wish may make the sender stronger: **Grow big** changes only the drawn size, never `t.r`, HP or damage. `GIFT_RULES` in the game and `RULES` in `host.html` must match the wish names in LIVE Studio.
+- **Wishes:** a gift never acts by itself. It joins a list and the host picks Do it or Skip, because TikTok's rules forbid gifts that trigger automatic game actions. No wish may make the sender stronger: **Grow Big** changes only the drawn size, never `t.r`, HP or damage; **Blade Spin** only the drawn blades; **Arena Shake** only the picture. `GIFT_RULES` in the game and `RULES` in `host.html` must match the wish names in LIVE Studio.
 - **Host link:** `host.html` reaches the game by BroadcastChannel, which works only when both are in the same browser. When the game runs inside LIVE Studio, the owner types `!do`, `!skip`, `!next`, `!boss`, `!pause` or `!resume` in chat.
 - **Sandbox:** only `test.html` without `?mode=live`. Bots and fake viewers run there and nowhere else. `test.html?safe=1` previews the safe rules with the Bridge.
 - The overlay can't open TikTok's gift panel. The tappable gift bar seen on other streams is TikTok's own Viewer Wishes, set up in LIVE Studio.
