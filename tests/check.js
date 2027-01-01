@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const mark = '      let audioCtx = null;';
 if (html.split(mark).length !== 2) throw new Error('hook line not found in ' + file);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
-fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), perks: () => ({ guard: guards.size, spin: spins.size, power: (id) => bladePower(state.tokens.get(id) || { id }) }) };\n${mark}`));
+fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), careers: () => careers, level: (id) => levelOf(careers[id]), title: (id) => titleOf(careers[id]), perks: () => ({ guard: guards.size, spin: spins.size, power: (id) => bladePower(state.tokens.get(id) || { id }) }) };\n${mark}`));
 
 const clock = () => {
   let T = 1000, q = [];
@@ -151,6 +151,30 @@ const SMALL = [2700, 725, 275, 122];
       const on = await ask(0, 0.3); await p.evaluate(() => __g.s.tokens.delete('shadow_boss')); await p.waitForTimeout(4000);
       const late = await ask(60, 8);
       return [early[0] === 'Boss raid at 13:00' && early[1] === 0 && none === 0 && later === 1 && on[0] === 'A boss raid is already on!' && late[0] === 'No boss raid in the last 1:30' && late[1] === 0, `"${early[0]}" then ${later} boss; "${on[0]}"; "${late[0]}"`]; }),
+    check('levels: paid once per round, kept after a refresh and a day away', async (p) => {
+      const at = p.url();
+      const play = (top) => p.evaluate((top) => { const s = __g.s; s.round.clear(); for (const t of s.tokens.values()) { t.score = t.id === top ? 9000 : 100; t.shield = 99; } s.timeLeft = 0.5; pump(1.5); }, top);
+      await p.evaluate(() => { fill(5); gift('u4', 'Rose', 1); gift('u4', 'Lion', 30000); pump(0.5); });
+      await play('u0'); const one = await p.evaluate(() => ({ phase: __g.s.phase, a: { ...__g.careers().u0 }, b: { ...__g.careers().u4 }, c: { ...__g.careers().u1 }, pod: document.getElementById('podiumList').textContent }));
+      await p.reload(); await p.evaluate(() => pump(1)); const again = await p.evaluate(() => ({ ...__g.careers().u0 }));
+      for (let i = 0; i < 2; i++) { await p.evaluate(() => { pump(12); for (let i = 0; i < 5; i++) say('u' + i, 'x'); pump(2); }); await play('u0'); }
+      const three = await p.evaluate(() => [__g.careers().u0.streak, __g.title('u0')]);
+      await p.evaluate(() => { pump(12); for (let i = 0; i < 5; i++) say('u' + i, 'x'); pump(2); }); await play('u1');
+      const lost = await p.evaluate(() => [__g.careers().u0.streak, __g.careers().u0.wins, __g.careers().u1.streak]);
+      await p.goto('about:blank'); const day = await p.context().newPage(); // a day later: the round is gone, the level stays
+      await day.addInitScript(() => { const real = Date.now; Date.now = () => real() + 864e5; }); await day.addInitScript(clock); await day.goto(at); await day.evaluate(() => pump(0.5));
+      const later = await day.evaluate(() => [__g.careers().u0.wins, __g.s.tokens.size]); await day.close();
+      const ok = one.phase === 'ROUND_END' && one.a.wins === 1 && one.a.xp >= 70 && one.b.xp <= 20 + 2 * one.b.kos && one.b.xp - 2 * one.b.kos === one.c.xp - 2 * one.c.kos && one.pod.includes('Level up') && again.xp === one.a.xp && later.join() === '3,0' && three.join() === '3,3 wins in a row' && lost.join() === '0,3,1';
+      return [ok, JSON.stringify({ a: one.a.xp, giver: one.b.xp, other: one.c.xp, again: again.xp, three, lost, later })]; }),
+    check('levels give no HP or damage', (p) => p.evaluate(() => {
+      __g.careers().vip = { xp: 90000, rounds: 99, wins: 20, streak: 0, kos: 500, raids: 50, blows: 9, at: 1 };
+      say('vip', 'hi'); say('new', 'hi'); pump(0.4); const v = __g.s.tokens.get('vip'), n = __g.s.tokens.get('new');
+      return [__g.level('vip') > 30 && v.score === n.score && v.r === n.r && (v.tier || 0) === (n.tier || 0) && __g.perks().power('vip') === __g.perks().power('new'), `level ${__g.level('vip')}: ${v.score} HP, new viewer: ${n.score} HP`]; })),
+    check('!level answers once, not in a flood', async (p) => {
+      await p.evaluate(() => { __g.careers().u0 = { xp: 2500, rounds: 9, wins: 3, streak: 0, kos: 5, raids: 1, blows: 0, at: 1 }; fill(1); }); await p.waitForTimeout(2200);
+      const texts = await p.evaluate(() => { say('u0', '!level'); pump(0.3); const a = document.getElementById('welcome').textContent; for (let i = 0; i < 5; i++) say('u0', '!level'); pump(0.5); return a; }); await p.waitForTimeout(2200);
+      const gone = await p.evaluate(() => document.getElementById('welcome').classList.contains('hidden'));
+      return [texts === 'u0: Lv 11, Champion, 3 wins' && gone, texts]; }),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {

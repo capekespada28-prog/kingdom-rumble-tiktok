@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v3.5';
+      const VERSION = 'v3.6';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -2136,7 +2136,8 @@
         const t = state.tokens.get(id);
         if (!t) return;
         if (type === 'chat') t.nameT = 4; // in a crowd, show who just joined or commented
-        if (isNew) announce(store.fighters[id] ? `Welcome back, ${t.handle}!` : `${t.handle} joined the kingdom!`);
+        const career = careers[id];
+        if (isNew) announce(career && levelOf(career) > 1 ? `Welcome back, ${Array.from(t.handle).slice(0, 12).join('')}! ${rankText(career)}` : store.fighters[id] || career ? `Welcome back, ${t.handle}!` : `${t.handle} joined the kingdom!`);
         if (type === 'like') {
           const before = Math.floor(store.likes / LIKE_GOAL);
           store.likes += Math.max(1, Number(ev.count) || 5);
@@ -2254,6 +2255,69 @@
         location.replace(url.href);
       }
 
+      // ---- levels, win streaks and titles: they last between streams and only change looks, never HP or damage.
+      // A round is paid out once, on the winners screen. Gifts give no experience.
+      const CAREER_KEY = 'kingdom_rumble_careers_v1' + SUFFIX, MAX_CAREERS = 2000;
+      const XP = { round: 20, ko: 2, maxKos: 25, raid: 15, finalBlow: 10, win: 50, winPlayers: 3, perLevel: 25 };
+      const LEVEL_LOOKS = [[30, '#67e8f9'], [20, '#f5c84c'], [10, '#cbd5e1'], [5, '#d98a4b'], [2, '#a78bfa']]; // diamond, gold, silver, bronze, starter
+      let careers = Object.create(null);
+      if (IS_LIVE_MODE) {
+        try {
+          const saved = JSON.parse(localStorage.getItem(CAREER_KEY)) || {};
+          for (const id of Object.keys(saved)) {
+            const from = saved[id], c = { at: Number(from && from.at) || 0 };
+            for (const k of ['xp', 'rounds', 'wins', 'streak', 'kos', 'raids', 'blows']) c[k] = Math.max(0, Number(from && from[k]) || 0);
+            careers[id] = c;
+          }
+        } catch (_) {}
+      }
+      const levelOf = (c) => c ? Math.floor(Math.sqrt(c.xp / XP.perLevel)) + 1 : 1;
+      const levelColor = (level) => (LEVEL_LOOKS.find(([from]) => level >= from) || [0, ''])[1];
+      function titleOf(c) {
+        if (!c) return '';
+        if (c.streak >= 3) return `${c.streak} wins in a row`;
+        if (c.wins >= 10) return 'Legend';
+        if (c.blows >= 5) return 'Boss Slayer';
+        if (c.wins >= 3) return 'Champion';
+        if (c.kos >= 200) return 'Hunter';
+        return c.rounds >= 25 ? 'Veteran' : '';
+      }
+      const rankText = (c) => `Lv ${levelOf(c)}${titleOf(c) ? `, ${titleOf(c)}` : ''}`;
+      function payCareers(all, champ) {
+        const wins = champ && all.length >= XP.winPlayers, ups = [];
+        for (const r of all) {
+          const c = careers[r.id] || (careers[r.id] = { xp: 0, rounds: 0, wins: 0, streak: 0, kos: 0, raids: 0, blows: 0, at: 0 });
+          const before = levelOf(c), won = wins && r === champ, raids = r.raids || 0, blows = r.blows || 0;
+          c.rounds += 1; c.kos += r.kos; c.raids += raids; c.blows += blows; c.at = Date.now();
+          if (won) { c.wins += 1; c.streak += 1; } else if (wins) c.streak = 0; // missing a round doesn't end a streak; losing one does
+          c.xp += XP.round + Math.min(XP.maxKos, r.kos) * XP.ko + raids * XP.raid + blows * XP.finalBlow + (won ? XP.win : 0);
+          if (levelOf(c) > before) ups.push({ r, level: levelOf(c) });
+        }
+        const ids = Object.keys(careers);
+        if (ids.length > MAX_CAREERS) ids.sort((a, b) => careers[a].at - careers[b].at).slice(0, ids.length - MAX_CAREERS).forEach((id) => delete careers[id]);
+        if (IS_LIVE_MODE) try { localStorage.setItem(CAREER_KEY, JSON.stringify(careers)); } catch (_) {}
+        return ups.sort((a, b) => b.level - a.level);
+      }
+      const levelAsked = new Map(); // one answer per viewer every 20 seconds, so nobody floods the banner
+      function showLevel(t) {
+        const now = performance.now();
+        if (now - (levelAsked.has(t.id) ? levelAsked.get(t.id) : -1e9) < 20000) return;
+        if (levelAsked.size > 500) levelAsked.clear();
+        levelAsked.set(t.id, now);
+        const c = careers[t.id];
+        announce(`${Array.from(t.handle).slice(0, 12).join('')}: ${rankText(c)}${c && c.wins ? `, ${c.wins} win${c.wins > 1 ? 's' : ''}` : ''}`);
+      }
+      function drawLevelBadge(t) {
+        if (t.isBoss || t.isBot) return;
+        const level = levelOf(careers[t.id]), r = t.r * giantScale(t);
+        if (level < 2 || (state.packed && r < 20)) return; // too small to read in a crowd
+        const size = state.packed ? 11 : 12, color = levelColor(level), text = textSprite(String(level), size, '#ffffff');
+        const x = t.x + r * 0.72, y = t.y - r * 0.72, R = Math.max(size * 0.85, text.w / 2);
+        ctx.fillStyle = 'rgba(7,4,13,0.9)'; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+        ring(x, y, R, color, 2.5, 1);
+        blitText(text, x, y + 0.5);
+      }
+
       function endRound(now) {
         checkForUpdate();
         for (const t of state.tokens.values()) if (!t.isBot && !t.isBoss) record(t);
@@ -2261,6 +2325,7 @@
         const champ = state.round.get(state.titanId) || all.slice().sort((a, b) => b.score - a.score)[0];
         const killer = all.filter((r) => r.kos > 0).sort((a, b) => b.kos - a.kos)[0];
         const climber = all.slice().sort((a, b) => b.peak - a.peak)[0];
+        const ups = payCareers(all, champ);
         state.phase = 'ROUND_END';
         state.endAt = now + PODIUM_SECONDS * 1000;
         state.early.clear();
@@ -2279,17 +2344,24 @@
             row.appendChild(box);
             list.appendChild(row);
           };
-          card('👑 Champion', champ, champ ? `${fmtNum(champ.score)} HP${champ.id === state.titanId ? ', Titan crown holder' : ''}` : '');
+          card('👑 Champion', champ, champ ? `${fmtNum(champ.score)} HP${champ.id === state.titanId ? ', Titan crown holder' : ''} · ${rankText(careers[champ.id])}` : '');
           card('⚔ Top killer', killer, killer ? `${killer.kos} KOs` : '');
           card('🚀 Highest climb', climber, climber ? `Peak ${fmtNum(climber.peak)} HP${climber.peak >= 10000 ? ' (10K+ badge)' : ''}` : '');
           const note = document.createElement('div');
           note.className = 'text-[15px] font-bold text-rose-200';
+          if (ups.length) {
+            const up = document.createElement('div');
+            up.className = 'text-[17px] font-black text-sky-200';
+            up.textContent = `Level up: ${ups.slice(0, 3).map(({ r, level }) => `${Array.from(r.handle).slice(0, 10).join('')} ${level}`).join(', ')}${ups.length > 3 ? ` +${ups.length - 3} more` : ''}`;
+            list.appendChild(up);
+          }
           note.textContent = `${state.finalKo ? `Final KO: ${state.finalKo}. ` : ''}Next round starts soon!`;
           list.appendChild(note);
         }
         setText('podiumCountdown', `Next round in ${PODIUM_SECONDS}s...`);
         setText('timerDisplay', '00:00');
         document.getElementById('podiumOverlay').classList.remove('hidden');
+        saveFighters(); // the round is paid: a crash now must not pay it twice
       }
 
       function clearRoundState() {
@@ -2506,6 +2578,7 @@
           victim.tier = 0;
           victim.burnT = 0; victim.slowT = 0; victim.trail = null;
           if (state.waiting > 0 && victim.id !== state.titanId) {
+            if (!victim.isBot) record(victim); // they played this round, so it still counts for their level
             state.tokens.delete(victim.id);
             delete store.fighters[victim.id];
             if (!victim.isBot) knockedOut.set(victim.id, { handle: victim.handle, avatarUrl: victim.avatarUrl });
@@ -2857,6 +2930,7 @@
                 spawnFloatingText(tok.x, tok.y - tok.r - 12, 'DASH!', '#67e8f9', 13);
               }
             } else if (msg.startsWith('!find')) tok.findPulse = 4;
+            else if (/^!(level|lvl|rank)\b/.test(msg)) showLevel(tok);
             else if (msg.startsWith('!blade')) tok.weaponStyle = 'kunai';
             else if (msg.startsWith('!katana')) tok.weaponStyle = 'katana';
             else if (msg.startsWith('!scythe')) tok.weaponStyle = 'scythe';
@@ -2981,6 +3055,9 @@
         for (const id of boss.hitters) {
           const t = state.tokens.get(id);
           if (!t) continue;
+          const rec = record(t);
+          rec.raids = (rec.raids || 0) + 1;
+          if (killer && killer.id === id) rec.blows = (rec.blows || 0) + 1;
           t.score += BOSS.reward + (killer && killer.id === id ? BOSS.finalBlow : 0);
           t.r = computeRadius(t.score, false);
         }
@@ -3671,7 +3748,7 @@
           if (t.shield > 0) ring(t.x, t.y, t.r + 8, '#7dd3fc', 4, 0.7);
           if (guards.has(t.id)) drawGuard(t);
           drawBody(t, 2);
-          if (!t.isBoss) ring(t.x, t.y, t.r, t.id === state.crownLeaderId ? '#f5c84c' : t.streak >= 3 ? '#f43f5e' : 'rgba(255,255,255,0.55)', 3, 1);
+          if (!t.isBoss) ring(t.x, t.y, t.r, t.id === state.crownLeaderId ? '#f5c84c' : t.streak >= 3 ? '#f43f5e' : levelOf(careers[t.id]) >= 5 ? levelColor(levelOf(careers[t.id])) : 'rgba(255,255,255,0.55)', 3, 1);
           if (t.isBoss) raidArc(t);
           if (t.id === state.titanId) blitText(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
         };
@@ -3711,6 +3788,7 @@
         const giants = [];
         for (const t of tokens) if (grows.has(t.id)) giants.push(t); else drawFighter(t);
         for (const t of giants) { const r = t.r; t.r = r * giantScale(t); drawFighter(t); t.r = r; }
+        tokens.forEach(drawLevelBadge); // under the labels, so HP is always readable
         if (state.packed) for (const t of tokens) { const r = t.r; t.r = r * giantScale(t); drawPackedText(t); t.r = r; }
         else drawLabels(tokens);
         if (state.packed) tokens.forEach(drawCrowdName);
@@ -3932,7 +4010,7 @@
         group('Viewers', 'Join with any comment or 10 taps', 'viewers');
         add('+1 comment', join(1)); add('+10 comments', join(10)); add('+50 comments', join(50));
         add('New viewer taps x10', () => { const id = `tapper${++n}`; enqueueEvent({ type: 'like', userId: id, handle: id, count: 10 }); });
-        add('!dash', () => chat(any(), '!dash')); add('!find', () => chat(any(), '!find'));
+        add('!dash', () => chat(any(), '!dash')); add('!find', () => chat(any(), '!find')); add('!level', () => chat(any(), '!level'));
         group('Taps', `${TAP_HP[0]} to ${TAP_HP[1]} HP each, no limit, more after 5 and 10 min, double in the last ${SHOWDOWN_SECONDS}s`, 'taps');
         add('Leader taps x15', () => tap(leader(), 15)); add('Smallest taps x15', () => tap(fighters().sort((a, b) => a.score - b.score)[0], 15));
         add('Everyone taps x15', () => fighters().forEach((t) => tap(t, 15))); add('Leader taps x1000', () => tap(leader(), 1000));
@@ -3953,6 +4031,7 @@
         add('Jump to 7:00 (boss wave)', () => { state.timeLeft = WAVE.at + 1; waveDone = false; });
         if (SANDBOX) add('1-coin gift: guard + spin', gift('Rose', 1));
         add('Show all weapons', () => { const list = fighters(); WEAPONS.forEach((w, i) => { if (list[i]) list[i].score = w[0] + 100; }); });
+        add('Give sample levels', () => { [1650, 6000, 16000, 26000, 230, 2100].forEach((xp, i) => { const t = fighters()[i]; if (t) careers[t.id] = { xp, rounds: 30, wins: [3, 12, 0, 5, 0, 0][i], streak: [3, 0, 0, 0, 0, 0][i], kos: 210, raids: 9, blows: i === 3 ? 6 : 0, at: Date.now() }; }); });
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
         add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
         keep.forEach((b) => grid.appendChild(b));
