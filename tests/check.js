@@ -131,6 +131,18 @@ const SMALL = [2700, 725, 275, 122];
       fill(8); const s = __g.s; __g.boss(); const b = s.tokens.get('shadow_boss'); b.score = 1; let i = 0; while (s.tokens.has('shadow_boss') && i++ < 900) pump(1 / 60);
       const feed = JSON.stringify(s.koFeed), text = document.body.textContent; pump(2);
       return [feed.includes('SHADOW BOSS (+800)') && !feed.includes('(+0)') && !s.tokens.has('shadow_boss'), feed.slice(0, 120)]; })),
+    ...(file !== 'index.html' ? [] : [['newer', 'v99.1', true], ['older', 'v1.0', false], ['missing', '', false]].map(([word, v, want]) => check(`automatic update: a ${word} version`, async (p) => {
+      const page = fs.readFileSync(path.join(dir, file), 'utf8'), now = /const VERSION = 'v([\d.]+)'/.exec(page)[1]; let first = true;
+      await p.route('http://game.example/**', (route) => {
+        const old = first; first = false;
+        if (!old && !v) return route.fulfill({ status: 404, body: 'gone' });
+        route.fulfill({ contentType: 'text/html', body: old ? page : page.replace(`const VERSION = 'v${now}'`, `const VERSION = '${v}'`) });
+      });
+      await p.goto('http://game.example/index.html?mode=live&host=me');
+      await p.evaluate(() => { fill(6, [5000]); gift('u1', 'Rose', 1); pump(0.2); __g.s.timeLeft = 1; pump(2); }); await p.waitForTimeout(700);
+      const during = await p.evaluate(() => { const a = __g.s.phase; pump(12); return [a, __g.s.phase].join(); }); await p.waitForTimeout(6000);
+      const r = await p.evaluate(() => ({ tag: document.getElementById('versionTag').textContent, players: __g.s.tokens.size, left: Math.round(__g.s.timeLeft), phase: __g.s.phase, gifts: __g.wishes().length, url: location.search }));
+      return [during === 'ROUND_END,PLAY' && r.tag === (want ? v : `v${now}`) && r.players === 6 && r.gifts === 1 && r.phase === 'PLAY' && r.left > 880 && r.url.includes('host=me') && r.url.includes('v=991') === want, JSON.stringify(r)]; }))),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {

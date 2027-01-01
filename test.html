@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v3.3';
+      const VERSION = 'v3.4';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -2213,7 +2213,49 @@
         return c;
       }
 
+      // ---- automatic updates (live game only; ?autoupdate=0 turns them off)
+      // On the winners screen the game looks at its own address. If a newer version is published, it reloads a few seconds
+      // into the next round, when everyone is saved and still shielded. It never moves to an older number, so to go back,
+      // publish the old code under a higher version.
+      const AUTO_UPDATE = IS_LIVE_MODE && !IS_TEST && /^https?:$/.test(location.protocol) && URL_PARAMS.get('autoupdate') !== '0';
+      const UPDATE_KEY = 'kingdom_rumble_update';
+      let updateTo = '';
+      const isNewer = (a, b) => {
+        const x = a.split('.').map(Number), y = b.split('.').map(Number);
+        for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+        return false;
+      };
+      async function publishedVersion() {
+        const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 8000);
+        try {
+          const res = await fetch(`${location.pathname}?check=${Date.now()}`, { cache: 'no-store', signal: abort.signal });
+          const m = res.ok && /const VERSION = 'v([\d.]+)'/.exec(await res.text());
+          return m ? m[1] : '';
+        } catch (_) { return ''; } finally { clearTimeout(timer); }
+      }
+      async function checkForUpdate() {
+        if (!AUTO_UPDATE) return;
+        const found = await publishedVersion();
+        updateTo = found && isNewer(found, VERSION.slice(1)) ? found : '';
+      }
+      async function applyUpdate() {
+        const to = updateTo;
+        if (!to || state.phase !== 'PLAY' || bossCount()) return;
+        updateTo = '';
+        let tries = {};
+        try { tries = JSON.parse(localStorage.getItem(UPDATE_KEY)) || {}; } catch (_) {}
+        const n = tries.v === to ? Number(tries.n) || 0 : 0;
+        if (n >= 3) return; // the new version doesn't load here; keep playing this one
+        if (await publishedVersion() !== to) return; // the internet must work right now, or the stream would go blank
+        try { localStorage.setItem(UPDATE_KEY, JSON.stringify({ v: to, n: n + 1 })); } catch (_) { return; }
+        saveFighters();
+        const url = new URL(location.href);
+        url.searchParams.set('v', to.replace(/\./g, '')); // skips a saved copy
+        location.replace(url.href);
+      }
+
       function endRound(now) {
+        checkForUpdate();
         for (const t of state.tokens.values()) if (!t.isBot && !t.isBoss) record(t);
         const all = Array.from(state.round.values());
         const champ = state.round.get(state.titanId) || all.slice().sort((a, b) => b.score - a.score)[0];
@@ -2284,6 +2326,7 @@
         }
         state.early.clear();
         thanksLater.splice(0).forEach(sayThanks);
+        if (updateTo) setTimeout(applyUpdate, 4000);
         state.spawnQueue.unshift(...state.held.splice(0)); // comments sent during the podium still count
         saveFighters();
         syncHUD();
