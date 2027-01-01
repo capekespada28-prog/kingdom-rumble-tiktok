@@ -1641,7 +1641,7 @@
       const LIVE_WS_URL = URL_PARAMS.get('ws') || 'ws://127.0.0.1:21213';
       const HTTP_URL = URL_PARAMS.get('http') || 'http://127.0.0.1:21214/event';
       const ENDLESS = false; // true: no round timer, no auto reset
-      const ROUND_SECONDS = Math.max(40, Number(URL_PARAMS.get('round')) || 830);
+      const ROUND_SECONDS = Math.max(40, Number(URL_PARAMS.get('round')) || 900);
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
