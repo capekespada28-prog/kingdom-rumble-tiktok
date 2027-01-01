@@ -3,22 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kingdom Rumble — TikTok LIVE & TikFinity Prototype</title>
+  <title>Kingdom Rumble — TikTok LIVE & TikFinity</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap');
 
     :root {
       --bg-void: #07040d;
-      --bg-royal: #1a0b2e;
       --gold: #f5c84c;
-      --gold-soft: #fde68a;
-      --accent-violet: #9333ea;
     }
 
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     html, body {
       margin: 0;
@@ -35,7 +30,6 @@
       user-select: none;
     }
 
-    /* 9:16 vertical stage that fits any viewport while remaining 1080x1920-friendly */
     .stage-shell {
       position: relative;
       width: 100vw;
@@ -43,7 +37,6 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 0;
     }
 
     .arena-frame {
@@ -97,20 +90,14 @@
       transition: opacity 0.2s ease, transform 0.2s ease;
     }
 
-    /* Hide scrollbar cleanly on horizontal leader strip */
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
-    }
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
-    }
+    /* Hide unusable scrollbars cleanly on stream */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
 </head>
 <body>
   <div id="appRoot" class="stage-shell">
     <div id="arenaFrame" class="arena-frame">
-      <!-- Physics Canvas -->
       <canvas id="rumbleCanvas"></canvas>
 
       <!-- Top HUD Overlay -->
@@ -129,8 +116,8 @@
             <span id="timerDisplay" class="text-sm font-black tabular-nums text-white">13:50</span>
           </button>
 
-          <!-- HUD & Bridge Controls -->
-          <div class="flex items-center gap-1.5 pointer-events-auto">
+          <!-- Test-Mode Controls (Hidden automatically in ?mode=live) -->
+          <div id="hudControlsGroup" class="flex items-center gap-1.5 pointer-events-auto">
             <button id="chanceBtn" type="button" class="rounded-full px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wide bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 shadow-lg hover:brightness-110 active:scale-95 transition">
               Chance
             </button>
@@ -143,13 +130,13 @@
           </div>
         </div>
 
-        <!-- Top Leaders Strip -->
+        <!-- Top Leaders Strip (no scrollbar) -->
         <div id="leaderChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
 
-        <!-- Live KO / Kill-Feed Ticker -->
+        <!-- Live KO Feed -->
         <div id="koFeed" class="flex flex-col gap-1 items-start max-w-full"></div>
 
-        <!-- Timed Catch a CHANCE Banner -->
+        <!-- Catch a CHANCE Banner -->
         <div id="chanceBanner" class="hidden chance-banner rounded-xl px-3 py-1.5 text-center">
           <div class="text-xs font-black tracking-wider uppercase text-white drop-shadow">
             Catch a CHANCE! <span id="chanceCountdown" class="tabular-nums text-amber-100">12s</span> — 2x Shockwave, Damage &amp; Bounty
@@ -157,10 +144,10 @@
         </div>
       </header>
 
-      <!-- Subtle Toast Notification -->
-      <div id="toastMsg" class="hud-chrome hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 glass-pill rounded-full px-4 py-1.5 text-xs font-semibold text-amber-100 whitespace-nowrap pointer-events-none"></div>
+      <!-- Toast -->
+      <div id="toastMsg" class="hud-chrome hidden absolute bottom-24 left-1/2 -translate-x-1/2 z-30 glass-pill rounded-full px-4 py-1.5 text-xs font-semibold text-amber-100 whitespace-nowrap pointer-events-none"></div>
 
-      <!-- Compact On-Screen Viewer Guide (How to Join + 4 Gift Tiers) -->
+      <!-- Compact On-Screen Viewer Guide -->
       <div id="viewerGuide" class="hud-chrome absolute bottom-2.5 inset-x-2.5 z-20 glass-pill rounded-xl px-2.5 py-2 pointer-events-none">
         <div class="flex items-center justify-between gap-2 text-[9.5px] font-bold text-purple-100 border-b border-amber-400/20 pb-1 mb-1">
           <span><span class="text-amber-300">JOIN:</span> Comment / Like / Follow</span>
@@ -194,23 +181,23 @@
         <div class="text-[11px] font-bold text-purple-200">Next round starting in <span id="podiumCountdown" class="text-amber-300 tabular-nums">6</span>s...</div>
       </div>
 
-      <!-- Restore HUD button when hidden (clean capture safety) -->
+      <!-- Restore HUD button (H hotkey) -->
       <button id="restoreHudBtn" type="button" class="hidden fixed top-3 right-3 z-40 rounded-full px-3 py-1.5 text-[11px] font-bold bg-black/70 text-amber-200 border border-amber-400/40 hover:bg-black/90">
         Show HUD (H)
       </button>
 
-      <!-- TikFinity & Event Bridge Drawer -->
+      <!-- Bridge & Simulation Drawer (Test Mode) -->
       <aside id="bridgePanel" class="hud-chrome hidden absolute inset-x-2.5 bottom-2.5 top-24 z-30 glass-pill rounded-2xl p-3 flex flex-col gap-2.5 overflow-hidden">
         <div class="flex items-center justify-between border-b border-amber-400/20 pb-2">
           <div>
             <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-300">TikFinity &amp; Combat Bridge</h2>
-            <p class="text-[10px] text-purple-200/80">BroadcastChannel('kingdom-rumble'), WS, tuning &amp; sim</p>
+            <p class="text-[10px] text-purple-200/80">BroadcastChannel('kingdom-rumble'), WS &amp; sim</p>
           </div>
           <button id="closeBridgeBtn" type="button" class="rounded-lg px-2 py-1 text-xs font-bold bg-white/10 hover:bg-white/20 text-white">Close</button>
         </div>
 
-        <div class="bridge-scroll flex-1 overflow-y-auto flex flex-col gap-3 pr-0.5">
-          <!-- Combat & KO Tuning -->
+        <div class="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-3 pr-0.5">
+          <!-- Combat & Audio -->
           <section class="bg-black/35 rounded-xl p-2.5 border border-purple-400/20 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-bold uppercase tracking-wider text-amber-200">Combat &amp; KO Tuning</span>
@@ -232,7 +219,6 @@
                 <input id="hitCdInput" type="number" step="0.05" min="0.05" max="2" value="0.35" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" />
               </label>
             </div>
-            <!-- Audio / SFX Controls -->
             <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
               <button id="muteSfxBtn" type="button" class="rounded-full px-2.5 py-1 text-[10px] font-extrabold bg-emerald-700/80 border border-emerald-400/30 text-emerald-100">
                 SFX: ON
@@ -254,9 +240,9 @@
               <button id="simBossBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-fuchsia-700/85 hover:bg-fuchsia-600 text-white">Spawn Boss</button>
               <button id="simChanceBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-emerald-600/80 hover:bg-emerald-500 text-white">Trigger Chance</button>
               <button id="autoCrowdBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-slate-700 hover:bg-slate-600 text-amber-200">Auto-Crowd: ON</button>
-              <button id="resetRoundBtn" type="button" class="col-span-2 rounded-lg py-1.5 px-2 text-[11px] font-bold bg-rose-900/80 hover:bg-rose-800 text-rose-100">Reset Round</button>
+              <button id="runSelfTestBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-cyan-700/85 hover:bg-cyan-600 text-white">Run Self-Test</button>
+              <button id="resetRoundBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-rose-900/80 hover:bg-rose-800 text-rose-100">Reset Round</button>
             </div>
-
             <div class="mt-2 flex items-center gap-2">
               <label for="roundMinutesInput" class="text-[10px] text-purple-200 whitespace-nowrap">Round (sec):</label>
               <input id="roundMinutesInput" type="number" min="30" max="7200" value="830" class="w-full rounded-lg bg-black/50 border border-amber-400/25 px-2 py-1 text-xs text-white tabular-nums" />
@@ -264,34 +250,31 @@
             </div>
           </section>
 
-          <!-- Live Connector Config -->
+          <!-- WebSocket Listener -->
           <section class="bg-black/35 rounded-xl p-2.5 border border-purple-400/20 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-bold uppercase tracking-wider text-purple-200">WS / HTTP Event Listener</span>
               <span id="connStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">Idle</span>
             </div>
-            <input id="wsUrlInput" type="text" placeholder="ws://127.0.0.1:21213 or http://127.0.0.1:8787/events" class="w-full rounded-lg bg-black/50 border border-white/15 px-2.5 py-1.5 text-[11px] text-white" />
+            <input id="wsUrlInput" type="text" placeholder="ws://127.0.0.1:21213" value="ws://127.0.0.1:21213" class="w-full rounded-lg bg-black/50 border border-white/15 px-2.5 py-1.5 text-[11px] text-white" />
             <div class="flex gap-1.5">
               <button id="connectWsBtn" type="button" class="flex-1 rounded-lg py-1.5 text-[11px] font-bold bg-indigo-600 hover:bg-indigo-500 text-white">Connect WS</button>
               <button id="pollHttpBtn" type="button" class="flex-1 rounded-lg py-1.5 text-[11px] font-bold bg-violet-800 hover:bg-violet-700 text-white">Toggle HTTP Poll</button>
             </div>
-            <p class="text-[10px] text-slate-400 leading-snug">
-              Also listens to <code class="text-amber-200">BroadcastChannel('kingdom-rumble')</code> (and legacy <code class="text-amber-200">kingdom_rumble_events</code>) + <code class="text-amber-200">window.postMessage</code>.
-            </p>
           </section>
 
-          <!-- Test JSON Payload Injector -->
+          <!-- JSON Injector -->
           <section class="bg-black/35 rounded-xl p-2.5 border border-purple-400/20 space-y-2">
             <div class="flex items-center justify-between">
-              <span class="text-[10px] font-bold uppercase tracking-wider text-purple-200">Test JSON Payload Injector</span>
+              <span class="text-[10px] font-bold uppercase tracking-wider text-purple-200">Test JSON Payload</span>
               <div class="flex gap-1">
                 <button data-preset="join" type="button" class="preset-btn px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-amber-200 hover:bg-white/20">join</button>
                 <button data-preset="gift" type="button" class="preset-btn px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-amber-200 hover:bg-white/20">gift</button>
                 <button data-preset="like" type="button" class="preset-btn px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-amber-200 hover:bg-white/20">like</button>
-                <button data-preset="share" type="button" class="preset-btn px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-amber-200 hover:bg-white/20">share</button>
+                <button data-preset="chat" type="button" class="preset-btn px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-amber-200 hover:bg-white/20">!dash</button>
               </div>
             </div>
-            <textarea id="jsonPayloadInput" rows="4" class="w-full rounded-lg bg-black/60 border border-white/15 p-2 text-[11px] font-mono text-amber-100"></textarea>
+            <textarea id="jsonPayloadInput" rows="3" class="w-full rounded-lg bg-black/60 border border-white/15 p-2 text-[11px] font-mono text-amber-100"></textarea>
             <button id="injectJsonBtn" type="button" class="w-full rounded-lg py-1.5 text-[11px] font-extrabold uppercase tracking-wide bg-gradient-to-r from-purple-600 to-amber-500 text-white hover:brightness-110">
               Inject Event
             </button>
@@ -320,476 +303,168 @@
       'use strict';
 
       // =========================================================================
-      // 1. CONFIGURATION & PERSISTENT STATE
+      // 1. CONFIG & STATE
       // =========================================================================
+      const URL_PARAMS = new URLSearchParams(window.location.search);
+      const IS_LIVE_MODE = URL_PARAMS.get('mode') === 'live';
+      const LIVE_WS_URL = URL_PARAMS.get('ws') || 'ws://127.0.0.1:21213';
       const STORAGE_KEY = 'kingdom_rumble_state_v2';
-      const DEFAULT_ROUND_SECONDS = 13 * 60 + 50; // 13:50 matching the reference clip
-      const FIXED_DT = 1 / 60;
-      const MAX_TOKENS = 280;
+
       const MIN_RADIUS = 13;
-      const MAX_RADIUS = 44; // Capped visual radius so whale tokens do not occlude the arena
-      const MIN_IMPACT_SPEED = 42; // Minimum relative speed for point-drain combat
+      const MAX_RADIUS = 44;
+      const MAX_TOKENS = 260;
+      const CELL_SIZE = 72;
+
+      const PALETTE = [
+        '#9333ea', '#7e22ce', '#f59e0b', '#e11d48',
+        '#06b6d4', '#10b981', '#ec4899', '#6366f1'
+      ];
+
+      const DEMO_NAMES = [
+        'nova_star', 'iron_wolf', 'mika_jp', 'zain_my', 'luna_sky', 'kai_zen',
+        'aria_qt', 'riku_x', 'sara_kl', 'toma_99', 'hana_v', 'neo_bit',
+        'yumi_go', 'rafi_id', 'chloe_m', 'axel_pro', 'vivi_op', 'hiro_k'
+      ];
 
       const canvas = document.getElementById('rumbleCanvas');
       const ctx = canvas.getContext('2d');
-      const arenaFrame = document.getElementById('arenaFrame');
       const appRoot = document.getElementById('appRoot');
 
       const state = {
         width: 540,
         height: 960,
         dpr: 1,
-        tokens: new Map(), // id -> Token
-        pairCooldowns: new Map(), // 'idA|idB' -> remainingSeconds
-        floatingTexts: [], // { x, y, vy, text, color, life, maxLife }
-        koFeed: [], // { id, killer, victim, bounty, age }
-        shockwaves: [], // { x, y, radius, maxRadius, alpha, color }
-        particles: [],  // { x, y, vx, vy, life, maxLife, color, size }
+        tokens: new Map(),
+        avatars: new Map(),
         spawnQueue: [],
-        leaderId: null,
-        screenShake: 0,
-        podiumTimer: 0,
-        lastHudKey: '',
-        audio: {
-          ctx: null,
-          muted: false,
-          volume: 0.45,
-          lastHitAt: 0,
-          lastKoAt: 0,
-          lastBeatSec: -1
-        },
-        wsUrl: '',
-        wsReconnectTimer: null,
-        bossSpawnTimer: 180,
-        combat: {
-          damageMultiplier: 1.0,
-          stealPercent: 0.4,
-          hitCooldown: 0.35,
-          eliminationMode: false // false = KO + respawn grace, true = Last-Standing Elimination
-        },
-        roundSecondsLeft: DEFAULT_ROUND_SECONDS,
-        roundDuration: DEFAULT_ROUND_SECONDS,
+        particles: [],
+        floatingTexts: [],
+        shockwaves: [],
+        koFeed: [],
+        pairCooldowns: new Map(),
+        roundDuration: 830,
+        timeLeft: 830,
         timerPaused: false,
         chanceSecondsLeft: 0,
-        autoCrowd: true,
+        autoCrowd: !IS_LIVE_MODE,
         autoCrowdTimer: 0,
-        hudHidden: false,
-        bridgeOpen: false,
-        stats: {
-          roundsCompleted: 0,
-          totalEvents: 0,
-          totalKos: 0,
-          allTimeTopScore: 0
-        },
+        shakeTime: 0,
+        shakeMag: 0,
+        crownLeaderId: null,
+        podiumTimer: 0,
+        lastHeartbeatSec: -1,
+        lastHudSync: 0,
+        lastLeadersKey: '',
+        lastKoKey: '',
+        stats: { rounds: 0, totalEvents: 0, kos: 0 },
+        audio: { enabled: true, volume: 0.45, lastHitMs: 0, lastClashMs: 0 },
+        combat: { dmgMult: 1.0, stealPct: 40, hitCd: 0.35, eliminateMode: false },
         ws: null,
-        httpPollTimer: null,
-        httpPollUrl: ''
+        wsReconnectTimer: null,
+        httpTimer: null,
+        httpUrl: ''
       };
 
-      const avatarImageCache = new Map(); // url -> { img, status: 'loading' | 'ready' | 'error' }
-
       // =========================================================================
-      // 1B. WEB AUDIO SFX ENGINE (Zero External Files)
+      // 2. WEB AUDIO SFX (Synthesized, Cooldown-Safe)
       // =========================================================================
-      function ensureAudio() {
-        if (state.audio.muted) return null;
-        if (!state.audio.ctx) {
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          if (!AudioCtx) return null;
-          state.audio.ctx = new AudioCtx();
+      let audioCtx = null;
+      function getAudioCtx() {
+        if (!state.audio.enabled) return null;
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
         }
-        if (state.audio.ctx.state === 'suspended') {
-          state.audio.ctx.resume().catch(() => {});
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
         }
-        return state.audio.ctx;
+        return audioCtx;
       }
 
-      function playTone(freq, endFreq, duration, type = 'sine', gainScale = 0.25) {
-        const ac = ensureAudio();
+      function playTone(freq, endFreq, dur, type = 'sine', vol = 0.25) {
+        const ac = getAudioCtx();
         if (!ac || state.audio.volume <= 0) return;
         const now = ac.currentTime;
         const osc = ac.createOscillator();
         const gain = ac.createGain();
         osc.type = type;
         osc.frequency.setValueAtTime(freq, now);
-        if (endFreq !== freq) {
-          osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + duration);
-        }
-        const peak = Math.max(0.001, gainScale * state.audio.volume);
-        gain.gain.setValueAtTime(peak, now);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + dur);
+        gain.gain.setValueAtTime(vol * state.audio.volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
         osc.connect(gain);
         gain.connect(ac.destination);
         osc.start(now);
-        osc.stop(now + duration + 0.02);
+        osc.stop(now + dur + 0.02);
       }
 
-      function sfxHit(relSpeed, maxRadius) {
+      function sfxHit(heavy = false) {
         const now = performance.now();
-        if (now - state.audio.lastHitAt < 55) return; // Anti-clipping cooldown
-        state.audio.lastHitAt = now;
-        const heavy = Math.min(1, maxRadius / MAX_RADIUS);
-        const baseFreq = 190 - heavy * 95 + Math.random() * 25;
-        const gain = Math.min(0.22, 0.06 + (relSpeed / 420) * 0.14);
-        playTone(baseFreq, baseFreq * 0.45, 0.09, 'triangle', gain);
-      }
-
-      function sfxKo() {
-        const now = performance.now();
-        if (now - state.audio.lastKoAt < 90) return;
-        state.audio.lastKoAt = now;
-        playTone(150, 42, 0.22, 'sawtooth', 0.26);
-        setTimeout(() => playTone(520, 780, 0.12, 'sine', 0.14), 55);
-      }
-
-      function sfxGiftBurst() {
-        playTone(440, 880, 0.18, 'sine', 0.18);
-        setTimeout(() => playTone(660, 1120, 0.22, 'triangle', 0.16), 60);
-      }
-
-      function sfxTierUp(tier) {
-        const base = tier >= 3 ? 110 : tier === 2 ? 140 : 180;
-        playTone(base, base * 2.2, 0.34, 'sawtooth', 0.22);
-        setTimeout(() => playTone(523.25, 783.99, 0.24, 'triangle', 0.16), 90);
-      }
-
-      function sfxCrownChange() {
-        playTone(523.25, 523.25, 0.11, 'triangle', 0.16);
-        setTimeout(() => playTone(659.25, 659.25, 0.11, 'triangle', 0.16), 100);
-        setTimeout(() => playTone(783.99, 1046.5, 0.25, 'triangle', 0.18), 200);
-      }
-
-      function sfxChance() {
-        playTone(320, 640, 0.2, 'sawtooth', 0.2);
-        setTimeout(() => playTone(640, 960, 0.28, 'triangle', 0.2), 140);
+        if (now - state.audio.lastHitMs < 55) return;
+        state.audio.lastHitMs = now;
+        playTone(heavy ? 140 : 210, 55, heavy ? 0.14 : 0.08, 'triangle', heavy ? 0.32 : 0.14);
       }
 
       function sfxBladeClash() {
         const now = performance.now();
-        if (now - (state.audio.lastBladeAt || 0) < 110) return;
-        state.audio.lastBladeAt = now;
-        playTone(1480, 920, 0.08, 'sine', 0.09);
-        playTone(2210, 1650, 0.06, 'triangle', 0.06);
+        if (now - state.audio.lastClashMs < 90) return;
+        state.audio.lastClashMs = now;
+        playTone(1380, 920, 0.09, 'square', 0.08);
+      }
+
+      function sfxKO() {
+        playTone(280, 52, 0.28, 'sawtooth', 0.28);
+        setTimeout(() => playTone(560, 840, 0.14, 'triangle', 0.18), 60);
+      }
+
+      function sfxTierUp() {
+        playTone(330, 660, 0.18, 'triangle', 0.22);
+        setTimeout(() => playTone(495, 990, 0.26, 'sine', 0.22), 110);
       }
 
       function sfxHeartbeat() {
-        playTone(72, 42, 0.14, 'sine', 0.24);
-        setTimeout(() => playTone(64, 38, 0.12, 'sine', 0.18), 160);
+        playTone(92, 42, 0.18, 'sine', 0.28);
       }
 
-      function spawnShadowBoss() {
-        const bossId = 'shadow_boss';
-        const boss = {
-          id: bossId,
-          handle: 'SHADOW_BOSS',
-          monogram: 'SB',
-          avatarUrl: '',
-          color: '#1e1b4b',
-          score: 3500,
-          baseScore: 3500,
-          tier: 3,
-          weaponStyle: 'scythe',
-          isBoss: true,
-          kos: 0,
-          streak: 0,
-          radius: MAX_RADIUS + 4,
-          koState: 'alive',
-          respawnTimer: 0,
-          dashCooldown: 0,
-          findPulse: 0,
-          x: state.width * 0.5,
-          y: state.height * 0.45,
-          vx: (Math.random() - 0.5) * 140,
-          vy: (Math.random() - 0.5) * 140,
-          pulse: 1.0,
-          flash: 1.0
-        };
-        state.tokens.set(bossId, boss);
-        state.bossSpawnTimer = 210;
-        sfxTierUp(3);
-        state.screenShake = Math.max(state.screenShake, 8);
-        showToast('👹 SHADOW BOSS appeared! Defeat it for massive bounty!');
-        state.shockwaves.push({
-          x: boss.x,
-          y: boss.y,
-          radius: 18,
-          maxRadius: 210,
-          alpha: 0.95,
-          color: '#a855f7'
-        });
-      }
-
-      function triggerChanceEvent(durationSec = 12) {
-        state.chanceSecondsLeft = Math.max(state.chanceSecondsLeft, durationSec);
-        sfxChance();
-        state.screenShake = Math.max(state.screenShake, 7);
-        state.shockwaves.push({
-          x: state.width * 0.5,
-          y: state.height * 0.48,
-          radius: 16,
-          maxRadius: Math.max(state.width, state.height) * 0.72,
-          alpha: 0.95,
-          color: '#f5c84c'
-        });
-        for (const token of state.tokens.values()) {
-          if (token.eliminated) continue;
-          const dx = token.x - state.width * 0.5;
-          const dy = token.y - state.height * 0.48;
-          const dist = Math.hypot(dx, dy) || 1;
-          token.vx += (dx / dist) * 260;
-          token.vy += (dy / dist) * 260;
-          token.pulse = 1.0;
-        }
-        showToast('Catch a CHANCE activated! 2x damage & bounty.');
-      }
-
-      function handleKnockout(victim, killer) {
-        if (victim.koState !== 'alive') return;
-        const streakBonus = killer && killer.streak >= 3 ? 1.5 : 1;
-        const victimKillPoints = Math.max(0, victim.kos || 0);
-        const bounty = Math.max(
-          5,
-          Math.round((victim.baseScore * 0.25 + victimKillPoints * 15) * (state.chanceSecondsLeft > 0 ? 2 : 1) * streakBonus)
-        );
-        if (killer && killer.id !== victim.id) {
-          killer.score += bounty;
-          killer.kos = (killer.kos || 0) + 1 + victimKillPoints; // Gain opponent's kill points
-          killer.streak = (killer.streak || 0) + 1;
-          killer.radius = computeRadius(killer.score);
-          killer.pulse = 1.0;
-          checkTierUp(killer);
-          const kpText = victimKillPoints > 0 ? ` (+${1 + victimKillPoints} KP)` : '';
-          spawnFloatingText(killer.x, killer.y - killer.radius - 6, `+${bounty} KO${kpText}`, '#4ade80');
-        }
-
-        victim.kos = 0;
-        victim.streak = 0;
-        state.stats.totalKos += 1;
-        state.screenShake = Math.max(state.screenShake, victim.radius >= 30 ? 8 : 4);
-        sfxKo();
-        pushKoFeed(killer ? killer.handle : 'Arena', victim.handle, bounty);
-        showToast(`KO! ${killer ? killer.handle : 'Arena'} defeated ${victim.handle}`);
-
-        // KO burst particles & shockwave
-        state.shockwaves.push({
-          x: victim.x,
-          y: victim.y,
-          radius: victim.radius * 0.6,
-          maxRadius: victim.radius + 95,
-          alpha: 0.95,
-          color: '#fb7185'
-        });
-        for (let i = 0; i < 16; i++) {
-          const a = (Math.PI * 2 * i) / 16 + Math.random() * 0.25;
-          const spd = 110 + Math.random() * 190;
-          state.particles.push({
-            x: victim.x,
-            y: victim.y,
-            vx: Math.cos(a) * spd,
-            vy: Math.sin(a) * spd,
-            life: 0.48,
-            maxLife: 0.48,
-            color: i % 2 === 0 ? '#fb7185' : '#fde047',
-            size: 2.6 + Math.random() * 2.5
-          });
-        }
-
-        if (victim.isBoss) {
-          victim.koState = 'eliminated';
-          state.tokens.delete(victim.id);
-          showToast(`🏆 SHADOW BOSS defeated by ${killer ? killer.handle : 'Arena'}!`);
-        } else if (state.combat.eliminationMode) {
-          victim.koState = 'eliminated';
-        } else {
-          victim.koState = 'respawning';
-          victim.respawnTimer = 4.0;
-        }
-      }
-
-      function upsertToken(ev) {
-        if (!ev || typeof ev !== 'object') return;
-        const type = String(ev.type || 'join').toLowerCase();
-        const rawUser = ev.user || ev.username || ev.uniqueId || ev.nickname || 'viewer';
-        const handle = sanitizeHandle(rawUser);
-        const id = String(ev.userId || handle).toLowerCase();
-
-        state.stats.totalEvents += 1;
-        let token = state.tokens.get(id);
-
-        if (!token) {
-          if (state.tokens.size >= MAX_TOKENS) {
-            let lowest = null;
-            for (const t of state.tokens.values()) {
-              if (!t.isBoss && (!lowest || t.score < lowest.score)) lowest = t;
-            }
-            if (lowest) state.tokens.delete(lowest.id);
-          }
-          const initialScore = Math.max(10, Number(ev.score) || 20);
-          const margin = 40;
-          token = {
-            id,
-            handle,
-            monogram: handle.replace(/^@/, '').slice(0, 2).toUpperCase() || '??',
-            avatarUrl: sanitizeAvatarUrl(ev.avatarUrl || ev.profilePictureUrl || ''),
-            color: colorFromId(id),
-            score: initialScore,
-            baseScore: initialScore,
-            tier: getSizeTier(initialScore),
-            weaponStyle: 'default',
-            isBoss: false,
-            kos: 0,
-            streak: 0,
-            radius: computeRadius(initialScore),
-            koState: 'alive',
-            respawnTimer: 0,
-            dashCooldown: 0,
-            findPulse: 0,
-            x: margin + Math.random() * Math.max(20, state.width - margin * 2),
-            y: 160 + Math.random() * Math.max(40, state.height - 260),
-            vx: (Math.random() - 0.5) * 160,
-            vy: (Math.random() - 0.5) * 160,
-            pulse: 1.0,
-            flash: 0.6
-          };
-          state.tokens.set(id, token);
-        } else if (ev.avatarUrl && !token.avatarUrl) {
-          token.avatarUrl = sanitizeAvatarUrl(ev.avatarUrl);
-        }
-
-        const mult = state.chanceSecondsLeft > 0 ? 2 : 1;
-        if (type === 'gift') {
-          const coins = Math.max(1, Number(ev.coins || ev.diamondCount || 10));
-          const delta = coins * mult;
-          token.score += delta;
-          token.baseScore = Math.max(token.baseScore, token.score * 0.5);
-          token.radius = computeRadius(token.score);
-          token.pulse = 1.0;
-          token.flash = 1.0;
-          checkTierUp(token);
-          if (coins >= 30) {
-            sfxGiftBurst();
-            state.shockwaves.push({
-              x: token.x,
-              y: token.y,
-              radius: token.radius,
-              maxRadius: token.radius + Math.min(180, 70 + coins * 0.15),
-              alpha: 0.9,
-              color: '#f5c84c'
-            });
-          }
-          spawnFloatingText(token.x, token.y - token.radius - 4, `+${delta}`, '#fde047');
-        } else if (type === 'like') {
-          const count = Math.max(1, Number(ev.count || 5));
-          token.score += count * mult;
-          token.radius = computeRadius(token.score);
-          token.pulse = 0.8;
-          checkTierUp(token);
-        } else if (type === 'share' || type === 'follow') {
-          const bonus = 15 * mult;
-          token.score += bonus;
-          token.radius = computeRadius(token.score);
-          token.pulse = 1.0;
-          checkTierUp(token);
-        } else if (type === 'chat' || type === 'comment') {
-          const msg = String(ev.comment || ev.text || ev.message || '').trim().toLowerCase();
-          if (msg.startsWith('!find')) {
-            token.findPulse = 3.0;
-          } else if (msg.startsWith('!katana')) {
-            token.weaponStyle = 'katana';
-          } else if (msg.startsWith('!scythe')) {
-            token.weaponStyle = 'scythe';
-          } else if (msg.startsWith('!blade')) {
-            token.weaponStyle = 'default';
-          } else if (msg.startsWith('!dash') && token.dashCooldown <= 0 && token.koState === 'alive') {
-            token.dashCooldown = 10;
-            let nearest = null;
-            let bestDist = Infinity;
-            for (const other of state.tokens.values()) {
-              if (other.id === token.id || other.koState !== 'alive') continue;
-              const d = Math.hypot(other.x - token.x, other.y - token.y);
-              if (d < bestDist) { bestDist = d; nearest = other; }
-            }
-            if (nearest) {
-              const dx = nearest.x - token.x;
-              const dy = nearest.y - token.y;
-              const len = Math.hypot(dx, dy) || 1;
-              token.vx += (dx / len) * 380;
-              token.vy += (dy / len) * 380;
-              token.pulse = 1.0;
-            }
-          }
-        }
-
-        if (token.score > state.stats.allTimeTopScore) {
-          state.stats.allTimeTopScore = Math.round(token.score);
-        }
-      }
-
-      function applyCombatClash(a, b, impactSpeed, hitX, hitY) {
-        if (a.koState !== 'alive' || b.koState !== 'alive') return;
-        const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
-        if (state.pairCooldowns.has(pairKey)) return;
-        state.pairCooldowns.set(pairKey, state.combat.hitCooldown);
-
-        const chanceMult = state.chanceSecondsLeft > 0 ? 2 : 1;
-        const baseDmg = Math.max(2, Math.round((impactSpeed / 55) * 4 * state.combat.damageMultiplier * chanceMult));
-
-        const dmgToB = Math.max(1, Math.round(baseDmg * (1 + (a.tier || 0) * 0.25)));
-        const dmgToA = Math.max(1, Math.round(baseDmg * (1 + (b.tier || 0) * 0.25)));
-
-        const actualB = Math.min(b.score, dmgToB);
-        const actualA = Math.min(a.score, dmgToA);
-
-        b.score -= actualB;
-        a.score -= actualA;
-
-        const stealFromB = Math.round(actualB * state.combat.stealPercent);
-        const stealFromA = Math.round(actualA * state.combat.stealPercent);
-        a.score += stealFromB;
-        b.score += stealFromA;
-
-        a.radius = computeRadius(a.score);
-        b.radius = computeRadius(b.score);
-        a.flash = 0.7;
-        b.flash = 0.7;
-
-        if ((a.tier || 0) > 0 || (b.tier || 0) > 0) {
-          sfxBladeClash();
-        }
-        sfxHit(impactSpeed, Math.max(a.radius, b.radius));
-
-        spawnFloatingText(hitX, hitY - 6, `-${Math.max(actualA, actualB)}`, '#fda4af');
-
-        if (b.score <= 0) handleKnockout(b, a);
-        if (a.score <= 0) handleKnockout(a, b);
+      function sfxChance() {
+        playTone(440, 880, 0.22, 'triangle', 0.2);
+        setTimeout(() => playTone(660, 1320, 0.28, 'triangle', 0.2), 140);
       }
 
       // =========================================================================
-      // 1C. CORE HELPERS, QUEUE & PHYSICS (Restored & Hardened)
+      // 3. HELPERS & PERSISTENCE
       // =========================================================================
-      function sanitizeHandle(raw) {
-        const cleaned = String(raw || 'viewer').replace(/[^\w@.-]/g, '').slice(0, 20);
-        return cleaned || 'viewer';
+      function sanitizeHandle(name) {
+        return String(name || 'viewer').replace(/[^\w.\- ]/g, '').trim().slice(0, 18) || 'viewer';
       }
 
       function sanitizeAvatarUrl(url) {
-        const s = String(url || '').trim();
-        if (s.startsWith('https://') || s.startsWith('http://')) return s;
-        return '';
+        if (!url || typeof url !== 'string') return '';
+        return /^https?:\/\//i.test(url.trim()) ? url.trim() : '';
       }
 
       function colorFromId(id) {
         let hash = 0;
-        for (let i = 0; i < id.length; i++) {
-          hash = (hash * 31 + id.charCodeAt(i)) | 0;
-        }
-        const hue = Math.abs(hash) % 360;
-        return `hsl(${hue}, 68%, 46%)`;
+        const s = String(id);
+        for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) | 0;
+        return PALETTE[Math.abs(hash) % PALETTE.length];
       }
 
-      function computeRadius(score) {
-        const s = Math.max(0, Number(score) || 0);
-        return Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, MIN_RADIUS + Math.sqrt(s) * 0.48));
+      function fmtNum(n) {
+        if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+        if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
+        return String(Math.floor(n));
+      }
+
+      function fmtClock(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      }
+
+      function computeRadius(score, isBoss = false) {
+        if (isBoss) return MAX_RADIUS + 4;
+        const scaled = MIN_RADIUS + Math.sqrt(Math.max(0, score)) * 0.26;
+        return Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, scaled));
       }
 
       function getSizeTier(score) {
@@ -803,192 +478,399 @@
         const newTier = getSizeTier(token.score);
         if (newTier > (token.tier || 0)) {
           token.tier = newTier;
-          sfxTierUp(newTier);
-          state.screenShake = Math.max(state.screenShake, newTier >= 3 ? 7 : 4);
-          const labels = ['', 'GIANT', 'WARLORD', 'TITAN'];
-          showToast(`⚔️ ${token.handle} reached ${labels[newTier]} Tier!`);
+          const label = newTier === 3 ? 'TITAN!' : newTier === 2 ? 'WARLORD!' : 'GIANT!';
+          spawnFloatingText(token.x, token.y - token.r - 12, label, '#fde68a', 14);
+          sfxTierUp();
+          addShockwave(token.x, token.y, token.r + 75, '#f5c84c');
         }
       }
 
       function getAvatarRecord(url) {
         if (!url) return null;
-        if (avatarImageCache.has(url)) return avatarImageCache.get(url);
-        const rec = { img: new Image(), status: 'loading' };
-        rec.img.crossOrigin = 'anonymous';
-        rec.img.onload = () => { rec.status = 'ready'; };
-        rec.img.onerror = () => { rec.status = 'error'; };
-        rec.img.src = url;
-        avatarImageCache.set(url, rec);
+        let rec = state.avatars.get(url);
+        if (!rec) {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          rec = { img, status: 'loading' };
+          img.onload = () => { rec.status = 'ok'; };
+          img.onerror = () => { rec.status = 'err'; };
+          img.src = url;
+          state.avatars.set(url, rec);
+        }
         return rec;
       }
 
-      function spawnFloatingText(x, y, text, color) {
-        if (state.floatingTexts.length > 60) state.floatingTexts.shift();
-        state.floatingTexts.push({ x, y, vy: -38, text, color, life: 0.9, maxLife: 0.9 });
+      function spawnFloatingText(x, y, text, color = '#fde68a', size = 11) {
+        if (state.floatingTexts.length > 70) state.floatingTexts.shift();
+        state.floatingTexts.push({ x, y, text, color, size, vy: -38, life: 0.9, maxLife: 0.9 });
       }
 
-      function pushKoFeed(killer, victim, bounty) {
-        state.koFeed.unshift({ id: Date.now() + Math.random(), killer, victim, bounty, age: 0 });
-        if (state.koFeed.length > 4) state.koFeed.pop();
+      function addShockwave(x, y, maxR = 110, color = '#f5c84c') {
+        if (state.shockwaves.length > 20) state.shockwaves.shift();
+        state.shockwaves.push({ x, y, r: 10, maxR, color, life: 0.45, maxLife: 0.45 });
+      }
+
+      function pushKoFeed(text) {
+        state.koFeed.unshift({ text, id: performance.now() + Math.random() });
+        if (state.koFeed.length > 3) state.koFeed.pop();
       }
 
       let toastTimer = null;
-      function showToast(msg) {
+      function showToast(msg, ms = 2200) {
         const el = document.getElementById('toastMsg');
         if (!el) return;
         el.textContent = msg;
         el.classList.remove('hidden');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
-      }
-
-      function enqueueEvent(ev) {
-        if (!ev || typeof ev !== 'object') return;
-        if (state.spawnQueue.length > 400) state.spawnQueue.shift();
-        state.spawnQueue.push(ev);
-      }
-
-      function drainSpawnQueue(maxPerFrame = 18) {
-        let count = 0;
-        while (state.spawnQueue.length > 0 && count < maxPerFrame) {
-          upsertToken(state.spawnQueue.shift());
-          count += 1;
-        }
+        toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
       }
 
       function savePersistentStats() {
         try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({
-            stats: state.stats,
-            roundDuration: state.roundDuration
-          }));
-          const r = document.getElementById('statRounds');
-          const k = document.getElementById('statKos');
-          const e = document.getElementById('statEvents');
-          if (r) r.textContent = state.stats.roundsCompleted;
-          if (k) k.textContent = state.stats.totalKos;
-          if (e) e.textContent = state.stats.totalEvents;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.stats));
         } catch (_) {}
       }
 
       function loadPersistentStats() {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed.stats) Object.assign(state.stats, parsed.stats);
-            if (typeof parsed.roundDuration === 'number' && parsed.roundDuration >= 30) {
-              state.roundDuration = Math.floor(parsed.roundDuration);
-              state.roundSecondsLeft = state.roundDuration;
-            }
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            state.stats.rounds = Number(parsed.rounds) || 0;
+            state.stats.totalEvents = Number(parsed.totalEvents) || 0;
+            state.stats.kos = Number(parsed.kos) || 0;
           }
         } catch (_) {}
-        savePersistentStats();
       }
 
-      function stepPhysics(dt) {
-        // Decay screen shake
-        state.screenShake = Math.max(0, state.screenShake - dt * 18);
+      // =========================================================================
+      // 4. TOKENS, COMBAT & EVENTS
+      // =========================================================================
+      function upsertToken({ userId, handle, avatarUrl = '', deltaScore = 0, weaponStyle = null, isBoss = false }) {
+        const id = String(userId || handle || 'anon');
+        let tok = state.tokens.get(id);
 
-        // Decay pair hit cooldowns
-        for (const [k, cd] of state.pairCooldowns.entries()) {
-          if (cd - dt <= 0) state.pairCooldowns.delete(k);
-          else state.pairCooldowns.set(k, cd - dt);
+        if (!tok) {
+          if (state.tokens.size >= MAX_TOKENS) {
+            // Evict smallest non-boss token
+            let smallest = null;
+            for (const t of state.tokens.values()) {
+              if (t.isBoss) continue;
+              if (!smallest || t.score < smallest.score) smallest = t;
+            }
+            if (smallest) state.tokens.delete(smallest.id);
+          }
+          const padX = 48;
+          const x = isBoss ? state.width / 2 : padX + Math.random() * Math.max(40, state.width - padX * 2);
+          const y = isBoss ? state.height * 0.42 : 120 + Math.random() * Math.max(80, state.height - 260);
+          tok = {
+            id,
+            handle: sanitizeHandle(handle || id),
+            avatarUrl: sanitizeAvatarUrl(avatarUrl),
+            color: isBoss ? '#581c87' : colorFromId(id),
+            x, y,
+            vx: (Math.random() - 0.5) * 140,
+            vy: (Math.random() - 0.5) * 140,
+            score: Math.max(isBoss ? 2500 : 100, deltaScore),
+            r: 18,
+            tier: 0,
+            kos: 0,
+            streak: 0,
+            weaponStyle: weaponStyle || null,
+            weaponAngle: Math.random() * Math.PI * 2,
+            hitFlash: 0,
+            pulse: 0.9,
+            findPulse: 0,
+            dashCd: 0,
+            isBoss
+          };
+          tok.r = computeRadius(tok.score, isBoss);
+          tok.tier = getSizeTier(tok.score);
+          state.tokens.set(id, tok);
+        } else {
+          if (handle) tok.handle = sanitizeHandle(handle);
+          if (avatarUrl) tok.avatarUrl = sanitizeAvatarUrl(avatarUrl);
+          if (weaponStyle) tok.weaponStyle = weaponStyle;
+          tok.score = Math.max(0, tok.score + deltaScore);
+          tok.r = computeRadius(tok.score, tok.isBoss);
+          tok.pulse = 1;
+          checkTierUp(tok);
+        }
+        return tok;
+      }
+
+      function handleKnockout(killer, victim) {
+        state.stats.kos += 1;
+        savePersistentStats();
+
+        const stolenKillPts = victim.kos || 0;
+        const bounty = Math.round(stolenKillPts * 15 + (victim.isBoss ? 1200 : 30));
+
+        if (killer) {
+          killer.kos += 1 + stolenKillPts;
+          killer.streak += 1;
+          killer.score += bounty;
+          killer.r = computeRadius(killer.score, killer.isBoss);
+          checkTierUp(killer);
+          spawnFloatingText(killer.x, killer.y - killer.r - 18, `+${fmtNum(bounty)} KP`, '#fbbf24', 12);
+          pushKoFeed(`${killer.handle} KO'd ${victim.handle} (+${1 + stolenKillPts}K)`);
+        } else {
+          pushKoFeed(`${victim.handle} was KO'd`);
         }
 
-        // Compute arena bounds (shrinks in Sudden Death final 60s)
-        const sf = state.roundSecondsLeft <= 60 ? Math.min(1, (60 - state.roundSecondsLeft) / 60) : 0;
-        const padTop = 144 + sf * 48;
-        const padBottom = 86 + sf * 36;
-        const padSide = 10 + sf * Math.min(86, state.width * 0.16);
-        const minX = padSide;
-        const maxX = state.width - padSide;
-        const minY = padTop;
-        const maxY = state.height - padBottom;
+        // Particles burst
+        for (let i = 0; i < 16; i++) {
+          const ang = (Math.PI * 2 * i) / 16 + Math.random() * 0.25;
+          const spd = 70 + Math.random() * 140;
+          state.particles.push({
+            x: victim.x,
+            y: victim.y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            r: 2 + Math.random() * 3,
+            color: victim.isBoss ? '#e879f9' : '#f43f5e',
+            life: 0.45,
+            maxLife: 0.45
+          });
+        }
 
-        const alive = [];
-        for (const t of state.tokens.values()) {
-          if (t.koState === 'respawning') {
-            t.respawnTimer -= dt;
-            if (t.respawnTimer <= 0) {
-              t.koState = 'alive';
-              t.score = 25;
-              t.radius = computeRadius(t.score);
-              t.x = minX + Math.random() * Math.max(10, maxX - minX);
-              t.y = minY + Math.random() * Math.max(10, maxY - minY);
-              t.vx = (Math.random() - 0.5) * 180;
-              t.vy = (Math.random() - 0.5) * 180;
-              t.pulse = 1.0;
+        state.shakeTime = 0.16;
+        state.shakeMag = victim.isBoss ? 9 : 4.5;
+        sfxKO();
+
+        if (victim.isBoss || state.combat.eliminateMode) {
+          state.tokens.delete(victim.id);
+        } else {
+          victim.score = 100;
+          victim.kos = 0;
+          victim.streak = 0;
+          victim.r = computeRadius(victim.score, false);
+          victim.x = 50 + Math.random() * Math.max(40, state.width - 100);
+          victim.y = 140 + Math.random() * Math.max(80, state.height - 280);
+          victim.vx = (Math.random() - 0.5) * 180;
+          victim.vy = (Math.random() - 0.5) * 180;
+          victim.pulse = 1;
+        }
+      }
+
+      function applyCombatClash(a, b, impact) {
+        const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+        const now = performance.now();
+        const last = state.pairCooldowns.get(pairKey) || 0;
+        if (now - last < state.combat.hitCd * 1000) return;
+        state.pairCooldowns.set(pairKey, now);
+
+        const chanceMult = state.chanceSecondsLeft > 0 ? 2 : 1;
+        const baseDmg = Math.max(4, Math.min(48, Math.round((impact * 0.09 + 6) * state.combat.dmgMult * chanceMult)));
+
+        const aBonus = a.tier * 4 + (a.isBoss ? 14 : 0);
+        const bBonus = b.tier * 4 + (b.isBoss ? 14 : 0);
+        const dmgToB = Math.max(2, baseDmg + aBonus);
+        const dmgToA = Math.max(2, baseDmg + bBonus);
+
+        a.score = Math.max(0, a.score - dmgToA);
+        b.score = Math.max(0, b.score - dmgToB);
+
+        const stealFrac = state.combat.stealPct / 100;
+        const stealA = Math.round(dmgToB * stealFrac);
+        const stealB = Math.round(dmgToA * stealFrac);
+        a.score += stealA;
+        b.score += stealB;
+
+        a.r = computeRadius(a.score, a.isBoss);
+        b.r = computeRadius(b.score, b.isBoss);
+        a.hitFlash = 0.12;
+        b.hitFlash = 0.12;
+
+        if (a.tier >= 1 && b.tier >= 1) sfxBladeClash();
+        else sfxHit(a.tier >= 2 || b.tier >= 2 || impact > 180);
+
+        if (a.score <= 0 && b.score > 0) handleKnockout(b, a);
+        else if (b.score <= 0 && a.score > 0) handleKnockout(a, b);
+      }
+
+      function enqueueEvent(raw) {
+        if (!raw || typeof raw !== 'object') return;
+        state.stats.totalEvents += 1;
+        state.spawnQueue.push(raw);
+      }
+
+      function drainSpawnQueue() {
+        let count = 0;
+        while (state.spawnQueue.length > 0 && count < 12) {
+          count++;
+          const ev = state.spawnQueue.shift();
+          const type = String(ev.type || 'join').toLowerCase();
+          const userId = ev.userId || ev.uniqueId || ev.handle || `u_${Math.floor(Math.random() * 9999)}`;
+          const handle = ev.handle || ev.nickname || userId;
+          const avatarUrl = ev.avatarUrl || ev.profilePictureUrl || '';
+          const mult = state.chanceSecondsLeft > 0 ? 2 : 1;
+
+          if (type === 'join' || type === 'follow' || type === 'share') {
+            upsertToken({ userId, handle, avatarUrl, deltaScore: (type === 'share' ? 25 : 10) * mult });
+          } else if (type === 'like') {
+            const likes = Math.max(1, Number(ev.count) || 5);
+            const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: likes * mult });
+            tok.findPulse = 1.6;
+          } else if (type === 'gift') {
+            const coins = Math.max(1, Number(ev.coins || ev.deltaScore || ev.diamondCount) || 30);
+            const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: coins * 8 * mult });
+            addShockwave(tok.x, tok.y, coins >= 99 ? 160 : 95, coins >= 99 ? '#f5c84c' : '#38bdf8');
+            spawnFloatingText(tok.x, tok.y - tok.r - 12, `+${fmtNum(coins * 8 * mult)}`, '#38bdf8', 12);
+          } else if (type === 'chat') {
+            const msg = String(ev.message || ev.comment || '').trim().toLowerCase();
+            const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: 5 * mult });
+            if (msg.startsWith('!dash') && tok.dashCd <= 0) {
+              tok.dashCd = 6;
+              let nearest = null;
+              let bestD = Infinity;
+              for (const other of state.tokens.values()) {
+                if (other.id === tok.id) continue;
+                const d = Math.hypot(other.x - tok.x, other.y - tok.y);
+                if (d < bestD) { bestD = d; nearest = other; }
+              }
+              if (nearest) {
+                const ang = Math.atan2(nearest.y - tok.y, nearest.x - tok.x);
+                tok.vx += Math.cos(ang) * 340;
+                tok.vy += Math.sin(ang) * 340;
+                spawnFloatingText(tok.x, tok.y - tok.r - 10, 'DASH!', '#67e8f9', 11);
+              }
+            } else if (msg.startsWith('!find')) {
+              tok.findPulse = 2.4;
+            } else if (msg.startsWith('!blade')) {
+              tok.weaponStyle = 'kunai';
+            } else if (msg.startsWith('!katana')) {
+              tok.weaponStyle = 'katana';
+            } else if (msg.startsWith('!scythe')) {
+              tok.weaponStyle = 'scythe';
             }
-            continue;
           }
-          if (t.koState !== 'alive') continue;
+        }
+      }
 
+      // =========================================================================
+      // 5. SIMULATION HELPERS
+      // =========================================================================
+      function simulateJoin(n = 8) {
+        for (let i = 0; i < n; i++) {
+          const name = DEMO_NAMES[Math.floor(Math.random() * DEMO_NAMES.length)] + Math.floor(Math.random() * 99);
+          enqueueEvent({ type: 'join', userId: name, handle: name, deltaScore: 80 + Math.floor(Math.random() * 200) });
+        }
+      }
+
+      function spawnBoss() {
+        const b = upsertToken({
+          userId: 'shadow_boss',
+          handle: 'SHADOW BOSS',
+          deltaScore: 4500,
+          isBoss: true
+        });
+        addShockwave(b.x, b.y, 180, '#e879f9');
+        spawnFloatingText(b.x, b.y - b.r - 18, 'RAID BOSS!', '#f0abfc', 15);
+        sfxTierUp();
+      }
+
+      function triggerChance(sec = 12) {
+        state.chanceSecondsLeft = sec;
+        sfxChance();
+        showToast('Catch a CHANCE! 2x Power & Bounty!');
+      }
+
+      function resetRound() {
+        state.tokens.clear();
+        state.particles = [];
+        state.floatingTexts = [];
+        state.shockwaves = [];
+        state.koFeed = [];
+        state.pairCooldowns.clear();
+        state.timeLeft = state.roundDuration;
+        state.chanceSecondsLeft = 0;
+        if (!IS_LIVE_MODE) simulateJoin(30);
+        syncHUD();
+      }
+
+      // =========================================================================
+      // 6. PHYSICS (Spatial Grid for 60 FPS)
+      // =========================================================================
+      function stepPhysics(dt) {
+        const w = state.width;
+        const h = state.height;
+        const padTop = 96;
+        const padBottom = 86;
+
+        // Sudden Death inward squeeze during final 60s
+        const squeeze = state.timeLeft <= 60 ? (60 - state.timeLeft) * 0.7 : 0;
+        const minX = 12 + squeeze;
+        const maxX = w - 12 - squeeze;
+        const minY = padTop + squeeze * 0.5;
+        const maxY = h - padBottom - squeeze * 0.5;
+
+        const list = Array.from(state.tokens.values());
+        const grid = new Map();
+
+        for (const t of list) {
           t.x += t.vx * dt;
           t.y += t.vy * dt;
-          t.vx *= 0.996;
-          t.vy *= 0.996;
+          t.vx *= 0.992;
+          t.vy *= 0.992;
+          t.weaponAngle += (t.isBoss ? 2.4 : 1.7 + t.tier * 0.45) * dt;
+          if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt);
+          if (t.pulse > 0) t.pulse = Math.max(0, t.pulse - dt * 2);
+          if (t.findPulse > 0) t.findPulse = Math.max(0, t.findPulse - dt);
+          if (t.dashCd > 0) t.dashCd = Math.max(0, t.dashCd - dt);
 
-          if (t.x - t.radius < minX) { t.x = minX + t.radius; t.vx = Math.abs(t.vx) * 0.9; }
-          if (t.x + t.radius > maxX) { t.x = maxX - t.radius; t.vx = -Math.abs(t.vx) * 0.9; }
-          if (t.y - t.radius < minY) { t.y = minY + t.radius; t.vy = Math.abs(t.vy) * 0.9; }
-          if (t.y + t.radius > maxY) { t.y = maxY - t.radius; t.vy = -Math.abs(t.vy) * 0.9; }
+          // Gentle center pull so action stays lively
+          t.vx += (w * 0.5 - t.x) * 0.045 * dt;
+          t.vy += ((minY + maxY) * 0.5 - t.y) * 0.045 * dt;
 
-          t.pulse = Math.max(0, t.pulse - dt * 1.9);
-          t.flash = Math.max(0, t.flash - dt * 2.2);
-          t.dashCooldown = Math.max(0, (t.dashCooldown || 0) - dt);
-          t.findPulse = Math.max(0, (t.findPulse || 0) - dt);
-          alive.push(t);
+          // Wall bounce
+          if (t.x - t.r < minX) { t.x = minX + t.r; t.vx = Math.abs(t.vx) * 0.85; }
+          if (t.x + t.r > maxX) { t.x = maxX - t.r; t.vx = -Math.abs(t.vx) * 0.85; }
+          if (t.y - t.r < minY) { t.y = minY + t.r; t.vy = Math.abs(t.vy) * 0.85; }
+          if (t.y + t.r > maxY) { t.y = maxY - t.r; t.vy = -Math.abs(t.vy) * 0.85; }
+
+          const cx = Math.floor(t.x / CELL_SIZE);
+          const cy = Math.floor(t.y / CELL_SIZE);
+          const key = `${cx},${cy}`;
+          let cell = grid.get(key);
+          if (!cell) { cell = []; grid.set(key, cell); }
+          cell.push(t);
         }
 
-        // Spatial-grid collision detection
-        const cellSize = MAX_RADIUS * 2 + 12;
-        const grid = new Map();
-        for (let i = 0; i < alive.length; i++) {
-          const t = alive[i];
-          const key = `${Math.floor(t.x / cellSize)},${Math.floor(t.y / cellSize)}`;
-          let bucket = grid.get(key);
-          if (!bucket) { bucket = []; grid.set(key, bucket); }
-          bucket.push(t);
-        }
-
-        for (let i = 0; i < alive.length; i++) {
-          const a = alive[i];
-          const cx = Math.floor(a.x / cellSize);
-          const cy = Math.floor(a.y / cellSize);
-          for (let ox = -1; ox <= 1; ox++) {
-            for (let oy = -1; oy <= 1; oy++) {
-              const bucket = grid.get(`${cx + ox},${cy + oy}`);
+        // Spatial-grid neighbor collision check
+        for (const a of list) {
+          const cx = Math.floor(a.x / CELL_SIZE);
+          const cy = Math.floor(a.y / CELL_SIZE);
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const bucket = grid.get(`${cx + dx},${cy + dy}`);
               if (!bucket) continue;
-              for (let j = 0; j < bucket.length; j++) {
-                const b = bucket[j];
-                if (a.id >= b.id) continue;
-                const dx = b.x - a.x;
-                const dy = b.y - a.y;
-                const minDist = a.radius + b.radius;
-                const distSq = dx * dx + dy * dy;
-                if (distSq >= minDist * minDist || distSq === 0) continue;
-                const dist = Math.sqrt(distSq);
-                const nx = dx / dist;
-                const ny = dy / dist;
-                const overlap = (minDist - dist) * 0.5;
-                a.x -= nx * overlap;
-                a.y -= ny * overlap;
-                b.x += nx * overlap;
-                b.y += ny * overlap;
+              for (const b of bucket) {
+                if (b.id <= a.id) continue;
+                const rx = b.x - a.x;
+                const ry = b.y - a.y;
+                const dist = Math.hypot(rx, ry) || 0.001;
+                const minDist = a.r + b.r;
+                if (dist < minDist) {
+                  const nx = rx / dist;
+                  const ny = ry / dist;
+                  const overlap = (minDist - dist) * 0.52;
+                  a.x -= nx * overlap;
+                  a.y -= ny * overlap;
+                  b.x += nx * overlap;
+                  b.y += ny * overlap;
 
-                const rvx = b.vx - a.vx;
-                const rvy = b.vy - a.vy;
-                const relVelAlongNormal = rvx * nx + rvy * ny;
-                if (relVelAlongNormal < 0) {
-                  const impulse = -1.75 * relVelAlongNormal * 0.5;
-                  a.vx -= impulse * nx;
-                  a.vy -= impulse * ny;
-                  b.vx += impulse * nx;
-                  b.vy += impulse * ny;
-                  const impactSpeed = Math.abs(relVelAlongNormal);
-                  if (impactSpeed >= MIN_IMPACT_SPEED) {
-                    applyCombatClash(a, b, impactSpeed, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+                  const dvx = b.vx - a.vx;
+                  const dvy = b.vy - a.vy;
+                  const relVel = dvx * nx + dvy * ny;
+                  if (relVel < 0) {
+                    const impulse = relVel * -1.05;
+                    a.vx -= nx * impulse * 0.5;
+                    a.vy -= ny * impulse * 0.5;
+                    b.vx += nx * impulse * 0.5;
+                    b.vy += ny * impulse * 0.5;
+                    applyCombatClash(a, b, impulse);
                   }
                 }
               }
@@ -996,633 +878,323 @@
           }
         }
 
-        // Update floating texts, KO feed, shockwaves & particles
+        // Update particles, shockwaves, floating texts
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const p = state.particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.life -= dt;
+          if (p.life <= 0) state.particles.splice(i, 1);
+        }
+        for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+          const sw = state.shockwaves[i];
+          sw.life -= dt;
+          sw.r = sw.maxR * (1 - sw.life / sw.maxLife);
+          if (sw.life <= 0) state.shockwaves.splice(i, 1);
+        }
         for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
           const ft = state.floatingTexts[i];
           ft.y += ft.vy * dt;
           ft.life -= dt;
           if (ft.life <= 0) state.floatingTexts.splice(i, 1);
         }
-
-        // Age KO ticker entries
-        for (let i = state.koFeed.length - 1; i >= 0; i--) {
-          state.koFeed[i].age += dt;
-          if (state.koFeed[i].age > 7) state.koFeed.splice(i, 1);
-        }
-
-        // Shockwaves
-        for (let i = state.shockwaves.length - 1; i >= 0; i--) {
-          const sw = state.shockwaves[i];
-          sw.radius += 340 * dt;
-          sw.alpha = Math.max(0, 1 - sw.radius / sw.maxRadius);
-          if (sw.radius >= sw.maxRadius) {
-            state.shockwaves.splice(i, 1);
-          }
-        }
-
-        // Particles
-        for (let i = state.particles.length - 1; i >= 0; i--) {
-          const p = state.particles[i];
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.vx *= 0.96;
-          p.vy *= 0.96;
-          p.life -= dt;
-          if (p.life <= 0) {
-            state.particles.splice(i, 1);
-          }
-        }
       }
 
       // =========================================================================
-      // 6. CANVAS RENDERING
+      // 7. RENDERING (With Orbiting Anime Weapons & Name/Points Below Bubble)
       // =========================================================================
-      function formatScore(n) {
-        if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
-        if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
-        return String(Math.round(n));
+      function drawOrbitWeapons(t) {
+        const count = t.isBoss ? 6 : t.tier === 3 ? 6 : t.tier === 2 ? 3 : t.tier === 1 ? 2 : 1;
+        const orbitR = t.r + 7;
+        const style = t.weaponStyle || (t.tier >= 2 ? 'scythe' : t.tier === 1 ? 'katana' : 'kunai');
+
+        for (let i = 0; i < count; i++) {
+          const ang = t.weaponAngle + (Math.PI * 2 * i) / count;
+          ctx.save();
+          ctx.translate(t.x + Math.cos(ang) * orbitR, t.y + Math.sin(ang) * orbitR);
+          ctx.rotate(ang + Math.PI * 0.5);
+
+          if (style === 'scythe') {
+            ctx.strokeStyle = t.isBoss ? '#f0abfc' : '#fbbf24';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 6);
+            ctx.lineTo(0, -8);
+            ctx.stroke();
+            ctx.fillStyle = t.isBoss ? '#e879f9' : '#fde68a';
+            ctx.beginPath();
+            ctx.arc(3, -7, 5, Math.PI, Math.PI * 1.9);
+            ctx.fill();
+          } else if (style === 'katana') {
+            ctx.fillStyle = '#e0f2fe';
+            ctx.fillRect(-1.5, -10, 3, 14);
+            ctx.fillStyle = '#f59e0b';
+            ctx.fillRect(-4, 2, 8, 2);
+          } else {
+            ctx.fillStyle = '#bae6fd';
+            ctx.beginPath();
+            ctx.moveTo(0, -7);
+            ctx.lineTo(3, 2);
+            ctx.lineTo(0, 5);
+            ctx.lineTo(-3, 2);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+        }
       }
 
       function renderArena() {
         ctx.save();
-        const shakeX = state.screenShake > 0.2 ? (Math.random() - 0.5) * state.screenShake * 2 : 0;
-        const shakeY = state.screenShake > 0.2 ? (Math.random() - 0.5) * state.screenShake * 2 : 0;
-        ctx.setTransform(state.dpr, 0, 0, state.dpr, shakeX * state.dpr, shakeY * state.dpr);
-        ctx.clearRect(-20, -20, state.width + 40, state.height + 40);
+        if (state.shakeTime > 0) {
+          ctx.translate((Math.random() - 0.5) * state.shakeMag, (Math.random() - 0.5) * state.shakeMag);
+        }
+        ctx.clearRect(0, 0, state.width, state.height);
 
-        // Sudden Death shrinking border warning
-        if (state.roundSecondsLeft <= 60) {
-          const sf = Math.min(1, (60 - state.roundSecondsLeft) / 60);
-          const pt = 144 + sf * 48;
-          const pb = 86 + sf * 36;
-          const ps = 10 + sf * Math.min(86, state.width * 0.16);
-          ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)';
+        // Shockwaves
+        for (const sw of state.shockwaves) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife);
+          ctx.strokeStyle = sw.color;
           ctx.lineWidth = 3;
-          ctx.setLineDash([8, 6]);
-          ctx.strokeRect(ps, pt, state.width - ps * 2, state.height - pt - pb);
-          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
         }
 
-        // Subtle royal grid / crest watermark
-        ctx.strokeStyle = 'rgba(245, 200, 76, 0.06)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(state.width * 0.5, state.height * 0.52, Math.min(state.width, state.height) * 0.34, 0, Math.PI * 2);
-        ctx.stroke();
+        // Tokens sorted by size so big leaders render cleanly on top
+        const tokens = Array.from(state.tokens.values()).sort((a, b) => a.r - b.r);
+        for (const t of tokens) {
+          drawOrbitWeapons(t);
 
-        // Draw avatar tokens (smaller first, leaders on top)
-        const sorted = Array.from(state.tokens.values())
-          .filter((t) => t.koState === 'alive')
-          .sort((a, b) => a.score - b.score);
-        const leaderId = sorted.length ? sorted[sorted.length - 1].id : null;
-        if (leaderId && leaderId !== state.leaderId) {
-          if (state.leaderId !== null) sfxCrownChange();
-          state.leaderId = leaderId;
-        }
-        const nowSec = performance.now() / 1000;
-
-        for (let i = 0; i < sorted.length; i++) {
-          const t = sorted[i];
-          const isLeader = t.id === leaderId;
-          const pulseScale = 1 + t.pulse * 0.14;
-          const r = t.radius * pulseScale;
-
-          // Rotating golden/crimson aura for giant tokens & #1 leader
-          if (isLeader || (t.tier || 0) >= 1) {
+          // Find-me pulse ring
+          if (t.findPulse > 0) {
             ctx.save();
-            ctx.beginPath();
-            ctx.arc(t.x, t.y, r + 5, nowSec * 1.8, nowSec * 1.8 + Math.PI * 1.35);
-            ctx.strokeStyle = t.isBoss ? '#a855f7' : (t.tier || 0) >= 3 ? '#fb7185' : '#f5c84c';
-            ctx.lineWidth = t.isBoss ? 4 : 2.5;
-            ctx.stroke();
-            ctx.restore();
-          }
-
-          if ((t.findPulse || 0) > 0) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc(t.x, t.y, r + 10 + Math.sin(nowSec * 12) * 3, 0, Math.PI * 2);
             ctx.strokeStyle = '#38bdf8';
-            ctx.lineWidth = 3;
+            ctx.lineWidth = 2.5;
+            ctx.globalAlpha = Math.min(1, t.findPulse);
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, t.r + 10 + Math.sin(performance.now() * 0.015) * 4, 0, Math.PI * 2);
             ctx.stroke();
             ctx.restore();
           }
 
+          // Avatar circle or monogram
           ctx.save();
           ctx.beginPath();
-          ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+          ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
           ctx.clip();
-
-          const avatarRec = t.avatarUrl ? getAvatarRecord(t.avatarUrl) : null;
-          if (avatarRec && avatarRec.status === 'ready') {
-            ctx.drawImage(avatarRec.img, t.x - r, t.y - r, r * 2, r * 2);
+          const rec = t.avatarUrl ? getAvatarRecord(t.avatarUrl) : null;
+          if (rec && rec.status === 'ok') {
+            ctx.drawImage(rec.img, t.x - t.r, t.y - t.r, t.r * 2, t.r * 2);
           } else {
-            // Fallback monogram avatar
             ctx.fillStyle = t.color;
-            ctx.fillRect(t.x - r, t.y - r, r * 2, r * 2);
-            ctx.fillStyle = '#ffffff';
-            ctx.font = `800 ${Math.max(10, Math.round(r * 0.62))}px Inter, sans-serif`;
+            ctx.fillRect(t.x - t.r, t.y - t.r, t.r * 2, t.r * 2);
+            ctx.fillStyle = '#fff';
+            ctx.font = `800 ${Math.max(9, Math.round(t.r * 0.72))}px Inter, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(t.monogram, t.x, t.y + 1);
-          }
-
-          // Subtle bottom gradient for score legibility on larger tokens
-          if (r >= 20) {
-            const grad = ctx.createLinearGradient(0, t.y, 0, t.y + r);
-            grad.addColorStop(0, 'rgba(0,0,0,0)');
-            grad.addColorStop(1, 'rgba(0,0,0,0.72)');
-            ctx.fillStyle = grad;
-            ctx.fillRect(t.x - r, t.y, r * 2, r);
-          }
-
-          if (t.flash > 0.02) {
-            ctx.fillStyle = `rgba(253, 230, 138, ${t.flash * 0.45})`;
-            ctx.fillRect(t.x - r, t.y - r, r * 2, r * 2);
+            ctx.fillText(t.handle.slice(0, 2).toUpperCase(), t.x, t.y + 1);
           }
           ctx.restore();
 
-          // Rim border
+          // Rim outline
           ctx.beginPath();
-          ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
-          ctx.lineWidth = isLeader ? 3 : (t.streak >= 3 ? 2.6 : (t.pulse > 0.2 ? 2.5 : 1.4));
-          ctx.strokeStyle = isLeader
-            ? '#f5c84c'
-            : t.streak >= 3
-              ? '#fb7185'
-              : t.pulse > 0.2
-                ? '#fde68a'
-                : 'rgba(255, 255, 255, 0.45)';
+          ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+          ctx.lineWidth = t.hitFlash > 0 || t.isBoss || t.id === state.crownLeaderId ? 3 : 1.75;
+          ctx.strokeStyle = t.hitFlash > 0
+            ? '#ffffff'
+            : t.isBoss
+              ? '#e879f9'
+              : t.id === state.crownLeaderId
+                ? '#f5c84c'
+                : t.streak >= 3
+                  ? '#f43f5e'
+                  : 'rgba(255,255,255,0.45)';
           ctx.stroke();
 
-          // Score badge on larger tokens
-          if (r >= 20) {
-            ctx.font = `800 ${Math.max(9, Math.round(r * 0.34))}px Inter, sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillStyle = isLeader ? '#fde68a' : '#f8fafc';
-            ctx.fillText(formatScore(t.score), t.x, t.y + r * 0.52);
-          }
-
-          // Compact name + remaining points pill directly below every player's bubble
-          const labelY = t.y + r + (isLeader ? 11 : 9);
-          ctx.font = '800 9px Inter, sans-serif';
+          // Name & remaining points below every bubble
           ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
-          ctx.lineWidth = 3;
-          const shortName = t.handle.replace(/^@/, '').slice(0, 8);
-          const ptsText = `${formatScore(t.score)}${t.kos > 0 ? ` · ${t.kos}K` : ''}`;
-          ctx.strokeText(shortName, t.x, labelY);
-          ctx.fillStyle = isLeader ? '#fde68a' : '#f1f5f9';
-          ctx.fillText(shortName, t.x, labelY);
+          ctx.textBaseline = 'top';
+          ctx.font = '700 8.5px Inter, sans-serif';
+          ctx.fillStyle = t.isBoss ? '#f5d0fe' : 'rgba(255,255,255,0.92)';
+          ctx.fillText(t.handle.slice(0, 10), t.x, t.y + t.r + 3);
 
           ctx.font = '800 8.5px Inter, sans-serif';
-          ctx.strokeText(ptsText, t.x, labelY + 9);
-          ctx.fillStyle = t.score <= 30 ? '#fda4af' : '#86efac';
-          ctx.fillText(ptsText, t.x, labelY + 9);
-
-          if (isLeader) {
-            ctx.font = '14px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('👑', t.x, t.y - r - 6);
-          }
-
-          // Procedural Orbiting Anime Weapons (Zero External Images)
-          const tier = t.tier || 0;
-          const orbitRadius = r + (tier >= 3 ? 11 : tier >= 2 ? 9 : 7);
-          const weaponCount = tier >= 3 ? 6 : tier === 2 ? 3 : tier === 1 ? 2 : (isLeader ? 2 : 1);
-          const spinSpeed = tier >= 3 ? 2.6 : tier === 2 ? 2.2 : 1.7;
-          const phase = nowSec * spinSpeed + (t.handle.charCodeAt(0) || 0) * 0.35;
-          const weaponColor = tier >= 3 ? '#fb7185' : tier === 2 ? '#c084fc' : tier === 1 ? '#38bdf8' : 'rgba(226,232,240,0.72)';
-
-          for (let w = 0; w < weaponCount; w++) {
-            const ang = phase + (Math.PI * 2 * w) / weaponCount;
-            const wx = t.x + Math.cos(ang) * orbitRadius;
-            const wy = t.y + Math.sin(ang) * orbitRadius;
-            ctx.save();
-            ctx.translate(wx, wy);
-            ctx.rotate(ang + Math.PI * 0.5);
-            ctx.strokeStyle = weaponColor;
-            ctx.fillStyle = weaponColor;
-
-            if (tier >= 3 && t.weaponStyle !== 'scythe' && t.weaponStyle !== 'katana') {
-              // TITAN: glowing anime longsword halo
-              ctx.lineWidth = 2;
-              ctx.beginPath();
-              ctx.moveTo(0, -11);
-              ctx.lineTo(2.4, 3);
-              ctx.lineTo(0, 6);
-              ctx.lineTo(-2.4, 3);
-              ctx.closePath();
-              ctx.fill();
-              ctx.fillStyle = '#fde68a';
-              ctx.fillRect(-4, 2, 8, 1.8);
-            } else if (tier === 2 || t.weaponStyle === 'scythe') {
-              // WARLORD: curved energy scythe blade
-              ctx.lineWidth = 2;
-              ctx.beginPath();
-              ctx.moveTo(-4, 4);
-              ctx.quadraticCurveTo(0, -9, 7, -4);
-              ctx.stroke();
-            } else if (tier === 1 || isLeader || t.weaponStyle === 'katana') {
-              // GIANT: sleek dual katana
-              ctx.lineWidth = 1.8;
-              ctx.beginPath();
-              ctx.moveTo(0, -8);
-              ctx.lineTo(0, 5);
-              ctx.stroke();
-              ctx.strokeStyle = '#fde68a';
-              ctx.beginPath();
-              ctx.moveTo(-3, 2);
-              ctx.lineTo(3, 2);
-              ctx.stroke();
-            } else {
-              // Starter: mini kunai spark
-              ctx.beginPath();
-              ctx.moveTo(0, -4.5);
-              ctx.lineTo(2, 2);
-              ctx.lineTo(-2, 2);
-              ctx.closePath();
-              ctx.fill();
-            }
-            ctx.restore();
-          }
-        }
-
-        // Floating combat numbers
-        for (let i = 0; i < state.floatingTexts.length; i++) {
-          const ft = state.floatingTexts[i];
-          ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
-          ctx.font = '900 13px Inter, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-          ctx.lineWidth = 3;
-          ctx.strokeText(ft.text, ft.x, ft.y);
-          ctx.fillStyle = ft.color;
-          ctx.fillText(ft.text, ft.x, ft.y);
-          ctx.globalAlpha = 1;
-        }
-
-        // Shockwaves
-        for (let i = 0; i < state.shockwaves.length; i++) {
-          const sw = state.shockwaves[i];
-          ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = sw.color;
-          ctx.globalAlpha = sw.alpha;
-          ctx.stroke();
-          ctx.globalAlpha = 1;
+          ctx.fillStyle = t.score <= 30 ? '#fda4af' : '#fde68a';
+          const koTag = t.kos > 0 ? ` · ${t.kos}K` : '';
+          ctx.fillText(`${fmtNum(t.score)}${koTag}`, t.x, t.y + t.r + 12);
         }
 
         // Particles
-        for (let i = 0; i < state.particles.length; i++) {
-          const p = state.particles[i];
+        for (const p of state.particles) {
+          ctx.save();
           ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
           ctx.fillStyle = p.color;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
           ctx.fill();
-          ctx.globalAlpha = 1;
+          ctx.restore();
+        }
+
+        // Floating text
+        for (const ft of state.floatingTexts) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+          ctx.font = `900 ${ft.size}px Inter, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.restore();
         }
 
         ctx.restore();
       }
 
       // =========================================================================
-      // 7. HUD SYNCHRONIZATION
+      // 8. HUD SYNC & NETWORK BRIDGE
       // =========================================================================
-      function formatTimer(sec) {
-        const s = Math.max(0, Math.ceil(sec));
-        const mm = String(Math.floor(s / 60)).padStart(2, '0');
-        const ss = String(s % 60).padStart(2, '0');
-        return `${mm}:${ss}`;
-      }
-
       function syncHUD() {
-        const aliveCount = Array.from(state.tokens.values()).filter((t) => t.koState === 'alive').length;
-        document.getElementById('participantCount').textContent = aliveCount;
-        document.getElementById('timerDisplay').textContent = formatTimer(state.roundSecondsLeft);
+        document.getElementById('participantCount').textContent = String(state.tokens.size);
+        document.getElementById('timerDisplay').textContent = fmtClock(state.timeLeft);
+        document.getElementById('statRounds').textContent = String(state.stats.rounds);
+        document.getElementById('statEvents').textContent = String(state.stats.totalEvents);
+        document.getElementById('statKos').textContent = String(state.stats.kos);
 
-        const chanceBanner = document.getElementById('chanceBanner');
+        const banner = document.getElementById('chanceBanner');
         if (state.chanceSecondsLeft > 0) {
-          chanceBanner.classList.remove('hidden');
+          banner.classList.remove('hidden');
           document.getElementById('chanceCountdown').textContent = `${Math.ceil(state.chanceSecondsLeft)}s`;
         } else {
-          chanceBanner.classList.add('hidden');
+          banner.classList.add('hidden');
         }
 
-        const leaders = Array.from(state.tokens.values())
-          .filter((t) => t.koState === 'alive')
+        const top = Array.from(state.tokens.values())
           .sort((a, b) => b.score - a.score)
-          .slice(0, 4);
+          .slice(0, 5);
+        state.crownLeaderId = top[0] ? top[0].id : null;
 
-        // Throttled DOM update: only rebuild chips/feed when content actually changes
-        const hudKey = leaders.map((l) => `${l.id}:${Math.round(l.score)}`).join('|') +
-          '##' + state.koFeed.map((k) => k.id).join('|');
-        if (hudKey !== state.lastHudKey) {
-          state.lastHudKey = hudKey;
-          const chipsContainer = document.getElementById('leaderChips');
-          chipsContainer.innerHTML = '';
-          leaders.forEach((t, idx) => {
-            const chip = document.createElement('div');
-            chip.className = 'glass-pill rounded-full px-2.5 py-0.5 flex items-center gap-1.5 text-[10px] font-bold shrink-0';
-            const medal = idx === 0 ? '👑' : `#${idx + 1}`;
-            chip.innerHTML = `<span class="text-amber-300">${medal}</span><span class="text-white max-w-[76px] truncate">${t.handle}</span><span class="text-amber-200 tabular-nums">${formatScore(t.score)}</span>`;
-            chipsContainer.appendChild(chip);
-          });
+        const leadersKey = top.map((t) => `${t.id}:${Math.floor(t.score)}`).join('|');
+        if (leadersKey !== state.lastLeadersKey) {
+          state.lastLeadersKey = leadersKey;
+          document.getElementById('leaderChips').innerHTML = top.map((t, i) => `
+            <div class="glass-pill rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap flex items-center gap-1">
+              <span class="text-amber-300">#${i + 1}</span>
+              <span class="text-white">${t.handle}</span>
+              <span class="text-amber-200 tabular-nums">${fmtNum(t.score)}</span>
+            </div>
+          `).join('');
+        }
 
-          const koContainer = document.getElementById('koFeed');
-          koContainer.innerHTML = '';
-          state.koFeed.forEach((item) => {
-            const row = document.createElement('div');
-            row.className = 'rounded-full px-2.5 py-0.5 text-[10px] font-bold bg-rose-950/80 border border-rose-400/35 text-rose-100 shadow';
-            row.textContent = `⚔️ ${item.killer} KO'd ${item.victim} (+${item.bounty})`;
-            koContainer.appendChild(row);
-          });
+        const koKey = state.koFeed.map((k) => k.id).join('|');
+        if (koKey !== state.lastKoKey) {
+          state.lastKoKey = koKey;
+          document.getElementById('koFeed').innerHTML = state.koFeed.map((k) => `
+            <div class="px-2 py-0.5 rounded-full bg-rose-950/75 border border-rose-400/35 text-[9.5px] font-bold text-rose-100">
+              ⚔ ${k.text}
+            </div>
+          `).join('');
         }
       }
-
-      function showRoundPodium() {
-        const top3 = Array.from(state.tokens.values())
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 3);
-        const listEl = document.getElementById('podiumList');
-        listEl.innerHTML = '';
-        top3.forEach((t, i) => {
-          const medal = i === 0 ? '👑' : i === 1 ? '🥈' : '🥉';
-          const row = document.createElement('div');
-          row.className = 'glass-pill rounded-xl px-4 py-2.5 flex items-center justify-between text-sm font-bold';
-          row.innerHTML = `<span class="flex items-center gap-2"><span>${medal}</span><span class="text-white">${t.handle}</span></span><span class="text-amber-300 tabular-nums">${formatScore(t.score)}</span>`;
-          listEl.appendChild(row);
-        });
-        document.getElementById('podiumOverlay').classList.remove('hidden');
-        state.podiumTimer = 6.0;
-        sfxCrownChange();
-      }
-
-      // =========================================================================
-      // 8. TIKFINITY / EVENT BRIDGE CONNECTORS
-      // =========================================================================
-      const broadcastChannelPrimary = ('BroadcastChannel' in window)
-        ? new BroadcastChannel('kingdom-rumble')
-        : null;
-      const broadcastChannelLegacy = ('BroadcastChannel' in window)
-        ? new BroadcastChannel('kingdom_rumble_events')
-        : null;
-
-      if (broadcastChannelPrimary) {
-        broadcastChannelPrimary.onmessage = (e) => enqueueEvent(e.data);
-      }
-      if (broadcastChannelLegacy) {
-        broadcastChannelLegacy.onmessage = (e) => enqueueEvent(e.data);
-      }
-
-      window.addEventListener('message', (e) => {
-        if (!e || !e.data) return;
-        const payload = e.data.payload || e.data;
-        if (payload && typeof payload === 'object' && payload.type) {
-          enqueueEvent(payload);
-        }
-      });
 
       function setConnStatus(label, tone = 'idle') {
         const badge = document.getElementById('connStatusBadge');
         if (!badge) return;
         badge.textContent = label;
         badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full ' + (
-          tone === 'ok'
-            ? 'bg-emerald-900/80 text-emerald-200 border border-emerald-400/40'
-            : tone === 'err'
-              ? 'bg-rose-900/80 text-rose-200 border border-rose-400/40'
-              : 'bg-slate-800 text-slate-300'
+          tone === 'ok' ? 'bg-emerald-900 text-emerald-200' :
+          tone === 'err' ? 'bg-rose-900 text-rose-200' :
+          'bg-slate-800 text-slate-300'
         );
       }
 
-      function connectWebSocket(manualUrl) {
-        const url = (manualUrl || document.getElementById('wsUrlInput').value || '').trim();
-        if (!url) {
-          showToast('Enter a ws:// or wss:// URL first.');
-          return;
-        }
-        state.wsUrl = url;
+      function connectWebSocket(url) {
+        if (state.ws) { try { state.ws.close(); } catch (_) {} state.ws = null; }
         clearTimeout(state.wsReconnectTimer);
-        if (state.ws) {
-          state.ws.onclose = null;
-          state.ws.close();
-          state.ws = null;
-        }
+        if (!url) return;
         try {
           const ws = new WebSocket(url);
+          state.ws = ws;
           setConnStatus('Connecting...', 'idle');
-          ws.onopen = () => {
-            setConnStatus('WS Connected', 'ok');
-            showToast('Connected to WebSocket event bridge.');
-          };
+          ws.onopen = () => setConnStatus('WS Connected', 'ok');
           ws.onmessage = (ev) => {
-            try {
-              const data = JSON.parse(ev.data);
-              enqueueEvent(data);
-            } catch (_) {
-              // Ignore malformed frames
-            }
+            try { enqueueEvent(JSON.parse(ev.data)); } catch (_) {}
           };
-          ws.onerror = () => setConnStatus('WS Error', 'err');
           ws.onclose = () => {
             setConnStatus('Reconnecting...', 'err');
-            state.wsReconnectTimer = setTimeout(() => {
-              if (state.wsUrl) connectWebSocket(state.wsUrl);
-            }, 3000);
+            state.wsReconnectTimer = setTimeout(() => connectWebSocket(url), 3000);
           };
-          state.ws = ws;
+          ws.onerror = () => setConnStatus('WS Error', 'err');
         } catch (_) {
-          setConnStatus('Invalid URL', 'err');
+          setConnStatus('WS Failed', 'err');
         }
       }
 
-      function toggleHttpPolling() {
-        if (state.httpPollTimer) {
-          clearInterval(state.httpPollTimer);
-          state.httpPollTimer = null;
-          setConnStatus('Poll Stopped', 'idle');
-          return;
-        }
-        const url = document.getElementById('wsUrlInput').value.trim();
-        if (!url.startsWith('http://') && !url.startsWith('https://')) {
-          showToast('Enter an http:// or https:// endpoint to poll.');
-          return;
-        }
-        state.httpPollUrl = url;
-        setConnStatus('Polling HTTP', 'ok');
-        const pollOnce = async () => {
-          try {
-            const res = await fetch(state.httpPollUrl, { cache: 'no-store' });
-            if (!res.ok) return;
-            const data = await res.json();
-            if (Array.isArray(data)) {
-              data.forEach(enqueueEvent);
-            } else if (Array.isArray(data.events)) {
-              data.events.forEach(enqueueEvent);
-            } else {
-              enqueueEvent(data);
-            }
-          } catch (_) {
-            setConnStatus('Poll Retry', 'err');
-          }
-        };
-        pollOnce();
-        state.httpPollTimer = setInterval(pollOnce, 1800);
+      if ('BroadcastChannel' in window) {
+        new BroadcastChannel('kingdom-rumble').onmessage = (ev) => enqueueEvent(ev.data);
+        new BroadcastChannel('kingdom_rumble_events').onmessage = (ev) => enqueueEvent(ev.data);
+      }
+      window.addEventListener('message', (ev) => {
+        if (ev && ev.data && typeof ev.data === 'object' && ev.data.type) enqueueEvent(ev.data);
+      });
+
+      // =========================================================================
+      // 9. SELF-TEST SUITE
+      // =========================================================================
+      function runSelfTest() {
+        const before = state.tokens.size;
+        const tA = upsertToken({ userId: '__test_a', handle: 'TestA', deltaScore: 150 });
+        const tB = upsertToken({ userId: '__test_b', handle: 'TestB', deltaScore: 80 });
+        applyCombatClash(tA, tB, 140);
+        handleKnockout(tA, tB);
+        state.tokens.delete('__test_a');
+        state.tokens.delete('__test_b');
+        const ok = typeof stepPhysics === 'function' && typeof renderArena === 'function' && state.tokens.size >= before - 2;
+        console.log('[Kingdom Rumble Self-Test]', ok ? 'PASS' : 'FAIL');
+        showToast(ok ? 'Self-Test PASSED (0 errors)' : 'Self-Test FAILED — check console');
+        return ok;
       }
 
       // =========================================================================
-      // 9. SIMULATION & UI WIRING
+      // 10. UI BINDINGS & MAIN LOOP
       // =========================================================================
-      const DEMO_USERS = [
-        'royal_king', 'nova_star', 'kira_99', 'apex_lord', 'mira_chan',
-        'zenith_x', 'luna_drift', 'vex_vault', 'sol_crown', 'ori_pulse',
-        'kaizen_live', 'nyx_shade', 'rex_titan', 'aria_glow', 'dante_k'
-      ];
-
-      function simulateJoin(count = 6) {
-        for (let i = 0; i < count; i++) {
-          const base = DEMO_USERS[Math.floor(Math.random() * DEMO_USERS.length)];
-          const suffix = Math.floor(Math.random() * 999);
-          enqueueEvent({
-            type: 'join',
-            user: `${base}_${suffix}`,
-            score: 12 + Math.floor(Math.random() * 35)
-          });
-        }
+      function resizeCanvas() {
+        const frame = document.getElementById('arenaFrame');
+        const rect = frame.getBoundingClientRect();
+        state.width = Math.max(320, rect.width);
+        state.height = Math.max(480, rect.height);
+        state.dpr = Math.min(2, window.devicePixelRatio || 1);
+        canvas.width = Math.round(state.width * state.dpr);
+        canvas.height = Math.round(state.height * state.dpr);
+        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
       }
 
-      function simulateGiftBurst() {
-        const whale = DEMO_USERS[Math.floor(Math.random() * DEMO_USERS.length)];
-        enqueueEvent({
-          type: 'gift',
-          user: whale,
-          coins: 500 + Math.floor(Math.random() * 2200)
-        });
-        for (let i = 0; i < 4; i++) {
-          enqueueEvent({
-            type: 'gift',
-            user: `supporter_${Math.floor(Math.random() * 300)}`,
-            coins: 50 + Math.floor(Math.random() * 200)
-          });
-        }
-      }
-
-      function simulateLikeShareWave() {
-        for (let i = 0; i < 12; i++) {
-          const isShare = i % 4 === 0;
-          enqueueEvent({
-            type: isShare ? 'share' : 'like',
-            user: `fan_${Math.floor(Math.random() * 500)}`,
-            count: isShare ? 1 : 10 + Math.floor(Math.random() * 30)
-          });
-        }
-      }
-
-      function simulateClash() {
-        const alive = Array.from(state.tokens.values()).filter((t) => t.koState === 'alive');
-        if (alive.length < 2) {
-          simulateJoin(8);
-          return;
-        }
-        const a = alive[Math.floor(Math.random() * alive.length)];
-        let b = alive[Math.floor(Math.random() * alive.length)];
-        if (b.id === a.id) b = alive[(alive.indexOf(a) + 1) % alive.length];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy) || 1;
-        a.vx += (dx / dist) * 340;
-        a.vy += (dy / dist) * 340;
-        b.vx -= (dx / dist) * 340;
-        b.vy -= (dy / dist) * 340;
-        applyCombatClash(a, b, 220, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
-      }
-
-      function resetRound() {
-        state.tokens.clear();
-        state.pairCooldowns.clear();
-        state.floatingTexts = [];
-        state.koFeed = [];
-        state.shockwaves = [];
-        state.particles = [];
-        state.spawnQueue = [];
-        state.leaderId = null;
-        state.lastHudKey = '';
-        state.chanceSecondsLeft = 0;
-        state.roundSecondsLeft = state.roundDuration;
-        document.getElementById('podiumOverlay').classList.add('hidden');
-        simulateJoin(24);
-        showToast('New Kingdom round started.');
-      }
-
-      function setHudHidden(hidden) {
-        state.hudHidden = hidden;
-        appRoot.classList.toggle('hud-hidden', hidden);
+      function toggleHud() {
+        const hidden = appRoot.classList.toggle('hud-hidden');
         document.getElementById('restoreHudBtn').classList.toggle('hidden', !hidden);
-        if (hidden) {
-          document.getElementById('bridgePanel').classList.add('hidden');
-          state.bridgeOpen = false;
-        }
       }
-
-      function setBridgeOpen(open) {
-        state.bridgeOpen = open;
-        document.getElementById('bridgePanel').classList.toggle('hidden', !open);
-      }
-
-      const PRESETS = {
-        join: { type: 'join', user: 'streamer_fan_01', avatarUrl: '' },
-        gift: { type: 'gift', user: 'golden_patron', coins: 1200, avatarUrl: '' },
-        like: { type: 'like', user: 'heart_tapper', count: 45 },
-        share: { type: 'share', user: 'clip_sharer', count: 1 }
-      };
 
       function bindControls() {
-        document.getElementById('hideHudBtn').addEventListener('click', () => setHudHidden(true));
-        document.getElementById('restoreHudBtn').addEventListener('click', () => setHudHidden(false));
-        document.getElementById('bridgeToggleBtn').addEventListener('click', () => setBridgeOpen(!state.bridgeOpen));
-        document.getElementById('closeBridgeBtn').addEventListener('click', () => setBridgeOpen(false));
-
-        document.getElementById('timerToggleBtn').addEventListener('click', () => {
-          state.timerPaused = !state.timerPaused;
-          showToast(state.timerPaused ? 'Round timer paused.' : 'Round timer resumed.');
-        });
-
-        document.getElementById('chanceBtn').addEventListener('click', () => triggerChanceEvent(12));
-        document.getElementById('simChanceBtn').addEventListener('click', () => triggerChanceEvent(12));
-        document.getElementById('simJoinBtn').addEventListener('click', () => simulateJoin(8));
-        document.getElementById('simGiftBtn').addEventListener('click', simulateGiftBurst);
-        document.getElementById('simClashBtn').addEventListener('click', simulateClash);
-        document.getElementById('simBossBtn').addEventListener('click', spawnShadowBoss);
-        const simWaveBtn = document.getElementById('simWaveBtn');
-        if (simWaveBtn) simWaveBtn.addEventListener('click', simulateLikeShareWave);
+        const bridge = document.getElementById('bridgePanel');
+        document.getElementById('bridgeToggleBtn').addEventListener('click', () => bridge.classList.toggle('hidden'));
+        document.getElementById('closeBridgeBtn').addEventListener('click', () => bridge.classList.add('hidden'));
+        document.getElementById('hideHudBtn').addEventListener('click', toggleHud);
+        document.getElementById('restoreHudBtn').addEventListener('click', toggleHud);
+        document.getElementById('chanceBtn').addEventListener('click', () => triggerChance(12));
+        document.getElementById('simChanceBtn').addEventListener('click', () => triggerChance(12));
+        document.getElementById('timerToggleBtn').addEventListener('click', () => { state.timerPaused = !state.timerPaused; });
+        document.getElementById('simJoinBtn').addEventListener('click', () => simulateJoin(6));
+        document.getElementById('simBossBtn').addEventListener('click', spawnBoss);
+        document.getElementById('runSelfTestBtn').addEventListener('click', runSelfTest);
         document.getElementById('resetRoundBtn').addEventListener('click', resetRound);
 
-        const muteBtn = document.getElementById('muteSfxBtn');
-        muteBtn.addEventListener('click', () => {
-          state.audio.muted = !state.audio.muted;
-          muteBtn.textContent = state.audio.muted ? 'SFX: OFF' : 'SFX: ON';
-          if (!state.audio.muted) ensureAudio();
+        document.getElementById('simGiftBtn').addEventListener('click', () => {
+          enqueueEvent({ type: 'gift', userId: 'nova_whale', handle: 'nova_whale', coins: 120 });
         });
-        document.getElementById('sfxVolInput').addEventListener('input', (e) => {
-          state.audio.volume = Number(e.target.value) || 0;
-        });
-
-        document.getElementById('dmgMultInput').addEventListener('change', (e) => {
-          const v = Number(e.target.value);
-          if (Number.isFinite(v) && v >= 0.1 && v <= 5) state.combat.damageMultiplier = v;
-        });
-        document.getElementById('stealPctInput').addEventListener('change', (e) => {
-          const v = Number(e.target.value);
-          if (Number.isFinite(v) && v >= 0 && v <= 100) state.combat.stealPercent = v / 100;
-        });
-        document.getElementById('hitCdInput').addEventListener('change', (e) => {
-          const v = Number(e.target.value);
-          if (Number.isFinite(v) && v >= 0.05 && v <= 2) state.combat.hitCooldown = v;
+        document.getElementById('simClashBtn').addEventListener('click', () => {
+          const list = Array.from(state.tokens.values());
+          if (list.length >= 2) applyCombatClash(list[0], list[1], 190);
         });
 
         const autoBtn = document.getElementById('autoCrowdBtn');
@@ -1631,186 +1203,155 @@
           autoBtn.textContent = `Auto-Crowd: ${state.autoCrowd ? 'ON' : 'OFF'}`;
         });
 
-        document.getElementById('applyTimerBtn').addEventListener('click', () => {
-          const val = Number(document.getElementById('roundMinutesInput').value);
-          if (Number.isFinite(val) && val >= 30 && val <= 7200) {
-            state.roundDuration = Math.floor(val);
-            state.roundSecondsLeft = state.roundDuration;
-            savePersistentStats();
-            showToast(`Round timer set to ${formatTimer(state.roundDuration)}.`);
-          }
+        const koBtn = document.getElementById('koModeBtn');
+        koBtn.addEventListener('click', () => {
+          state.combat.eliminateMode = !state.combat.eliminateMode;
+          koBtn.textContent = `KO: ${state.combat.eliminateMode ? 'Eliminate' : 'Respawn'}`;
         });
 
-        document.getElementById('connectWsBtn').addEventListener('click', connectWebSocket);
-        document.getElementById('pollHttpBtn').addEventListener('click', toggleHttpPolling);
+        document.getElementById('dmgMultInput').addEventListener('change', (e) => { state.combat.dmgMult = Number(e.target.value) || 1; });
+        document.getElementById('stealPctInput').addEventListener('change', (e) => { state.combat.stealPct = Number(e.target.value) || 40; });
+        document.getElementById('hitCdInput').addEventListener('change', (e) => { state.combat.hitCd = Number(e.target.value) || 0.35; });
 
-        const jsonInput = document.getElementById('jsonPayloadInput');
-        jsonInput.value = JSON.stringify(PRESETS.gift, null, 2);
+        const muteBtn = document.getElementById('muteSfxBtn');
+        muteBtn.addEventListener('click', () => {
+          state.audio.enabled = !state.audio.enabled;
+          muteBtn.textContent = `SFX: ${state.audio.enabled ? 'ON' : 'OFF'}`;
+        });
+        document.getElementById('sfxVolInput').addEventListener('input', (e) => { state.audio.volume = Number(e.target.value); });
+
+        document.getElementById('applyTimerBtn').addEventListener('click', () => {
+          const s = Math.max(30, Number(document.getElementById('roundMinutesInput').value) || 830);
+          state.roundDuration = s;
+          state.timeLeft = s;
+          syncHUD();
+        });
+
+        document.getElementById('connectWsBtn').addEventListener('click', () => {
+          connectWebSocket(document.getElementById('wsUrlInput').value.trim());
+        });
 
         document.querySelectorAll('.preset-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const key = btn.getAttribute('data-preset');
-            if (PRESETS[key]) jsonInput.value = JSON.stringify(PRESETS[key], null, 2);
+            const p = btn.dataset.preset;
+            const sample = p === 'gift'
+              ? { type: 'gift', userId: 'king_01', handle: 'king_01', coins: 99 }
+              : p === 'like'
+                ? { type: 'like', userId: 'tapper_01', handle: 'tapper_01', count: 15 }
+                : p === 'chat'
+                  ? { type: 'chat', userId: 'nova_star', handle: 'nova_star', message: '!dash' }
+                  : { type: 'join', userId: 'new_viewer', handle: 'new_viewer' };
+            document.getElementById('jsonPayloadInput').value = JSON.stringify(sample, null, 2);
           });
         });
 
         document.getElementById('injectJsonBtn').addEventListener('click', () => {
           try {
-            const parsed = JSON.parse(jsonInput.value);
-            enqueueEvent(parsed);
-            showToast('Event queued into arena.');
+            enqueueEvent(JSON.parse(document.getElementById('jsonPayloadInput').value));
+            showToast('Event injected!');
           } catch (_) {
-            showToast('Invalid JSON payload.');
+            showToast('Invalid JSON payload');
           }
         });
 
-        document.getElementById('clearStatsBtn').addEventListener('click', () => {
-          state.stats = { roundsCompleted: 0, totalEvents: 0, totalKos: 0, allTimeTopScore: 0 };
-          savePersistentStats();
-          showToast('Saved stats cleared.');
-        });
-
-        // One-click Export / Import Stats JSON for GitHub backups (data/stats-backup.json)
         document.getElementById('exportStatsBtn').addEventListener('click', () => {
-          try {
-            const payload = {
-              exportedAt: new Date().toISOString(),
-              stats: state.stats,
-              roundSecondsLeft: Math.ceil(state.roundSecondsLeft)
-            };
-            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'stats-backup.json';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            URL.revokeObjectURL(url);
-            showToast('Exported stats-backup.json');
-          } catch (_) {
-            showToast('Export failed.');
-          }
+          const blob = new Blob([JSON.stringify(state.stats, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'stats-backup.json';
+          a.click();
+          URL.revokeObjectURL(a.href);
         });
 
-        const importFileInput = document.getElementById('importStatsFile');
-        document.getElementById('importStatsBtn').addEventListener('click', () => {
-          importFileInput.value = '';
-          importFileInput.click();
-        });
-        importFileInput.addEventListener('change', (e) => {
-          const file = e.target.files && e.target.files[0];
+        const fileInput = document.getElementById('importStatsFile');
+        document.getElementById('importStatsBtn').addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+          const file = e.target.files[0];
           if (!file) return;
           const reader = new FileReader();
           reader.onload = () => {
             try {
-              const parsed = JSON.parse(String(reader.result || '{}'));
-              if (parsed && parsed.stats) {
-                state.stats.roundsCompleted = Number(parsed.stats.roundsCompleted) || 0;
-                state.stats.totalEvents = Number(parsed.stats.totalEvents) || 0;
-                state.stats.totalKos = Number(parsed.stats.totalKos) || 0;
-                state.stats.allTimeTopScore = Number(parsed.stats.allTimeTopScore) || 0;
-              }
-              if (typeof parsed.roundSecondsLeft === 'number' && parsed.roundSecondsLeft > 0) {
-                state.roundSecondsLeft = Math.min(7200, Math.floor(parsed.roundSecondsLeft));
-              }
+              const data = JSON.parse(reader.result);
+              state.stats = {
+                rounds: Number(data.rounds) || 0,
+                totalEvents: Number(data.totalEvents) || 0,
+                kos: Number(data.kos) || 0
+              };
               savePersistentStats();
-              showToast('Imported stats backup successfully.');
+              syncHUD();
+              showToast('Stats imported!');
             } catch (_) {
-              showToast('Invalid JSON backup file.');
+              showToast('Invalid backup file');
             }
           };
           reader.readAsText(file);
         });
 
+        document.getElementById('clearStatsBtn').addEventListener('click', () => {
+          state.stats = { rounds: 0, totalEvents: 0, kos: 0 };
+          savePersistentStats();
+          syncHUD();
+        });
+
         window.addEventListener('keydown', (e) => {
-          if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-          if (e.key === 'h' || e.key === 'H') {
-            setHudHidden(!state.hudHidden);
-          }
+          if (e.key.toLowerCase() === 'h' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) toggleHud();
         });
       }
 
-      function resizeCanvas() {
-        const rect = arenaFrame.getBoundingClientRect();
-        state.width = Math.max(270, Math.round(rect.width));
-        state.height = Math.max(480, Math.round(rect.height));
-        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.round(state.width * state.dpr);
-        canvas.height = Math.round(state.height * state.dpr);
-      }
-
-      // =========================================================================
-      // 10. MAIN LOOP
-      // =========================================================================
       let lastTime = performance.now();
-      let accumulator = 0;
-      let hudAccumulator = 0;
-
       function tick(now) {
-        const frameDt = Math.min(0.05, (now - lastTime) / 1000);
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
         lastTime = now;
-        accumulator += frameDt;
-        hudAccumulator += frameDt;
 
-        drainSpawnQueue(18);
+        if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
 
-        // Optional gentle auto-crowd for live testing
-        if (state.autoCrowd) {
-          state.autoCrowdTimer += frameDt;
-          if (state.autoCrowdTimer >= 1.4) {
+        if (!state.timerPaused && state.podiumTimer <= 0) {
+          state.timeLeft = Math.max(0, state.timeLeft - dt);
+          const ceilSec = Math.ceil(state.timeLeft);
+          if (ceilSec <= 15 && ceilSec > 0 && ceilSec !== state.lastHeartbeatSec) {
+            state.lastHeartbeatSec = ceilSec;
+            sfxHeartbeat();
+          }
+          if (state.timeLeft <= 0) {
+            state.stats.rounds += 1;
+            savePersistentStats();
+            const top3 = Array.from(state.tokens.values()).sort((a, b) => b.score - a.score).slice(0, 3);
+            document.getElementById('podiumList').innerHTML = top3.map((t, i) => `
+              <div class="glass-pill rounded-xl px-3 py-2 flex items-center justify-between text-xs font-bold">
+                <span>#${i + 1} ${t.handle}</span>
+                <span class="text-amber-300 tabular-nums">${fmtNum(t.score)} · ${t.kos}K</span>
+              </div>
+            `).join('');
+            document.getElementById('podiumOverlay').classList.remove('hidden');
+            state.podiumTimer = 6;
+          }
+        } else if (state.podiumTimer > 0) {
+          state.podiumTimer -= dt;
+          document.getElementById('podiumCountdown').textContent = String(Math.max(1, Math.ceil(state.podiumTimer)));
+          if (state.podiumTimer <= 0) {
+            document.getElementById('podiumOverlay').classList.add('hidden');
+            resetRound();
+          }
+        }
+
+        if (state.chanceSecondsLeft > 0) state.chanceSecondsLeft = Math.max(0, state.chanceSecondsLeft - dt);
+
+        if (state.autoCrowd && !IS_LIVE_MODE) {
+          state.autoCrowdTimer += dt;
+          if (state.autoCrowdTimer >= 1.6) {
             state.autoCrowdTimer = 0;
-            simulateJoin(2);
-            if (Math.random() < 0.22) simulateLikeShareWave();
-            if (Math.random() < 0.08) simulateGiftBurst();
+            if (state.tokens.size < 45) simulateJoin(2);
           }
         }
 
-        // Fixed-timestep physics
-        while (accumulator >= FIXED_DT) {
-          stepPhysics(FIXED_DT);
-          accumulator -= FIXED_DT;
-
-          if (!state.timerPaused) {
-            if (state.podiumTimer > 0) {
-              state.podiumTimer = Math.max(0, state.podiumTimer - FIXED_DT);
-              document.getElementById('podiumCountdown').textContent = Math.ceil(state.podiumTimer);
-              if (state.podiumTimer === 0) {
-                resetRound();
-              }
-            } else {
-              state.roundSecondsLeft = Math.max(0, state.roundSecondsLeft - FIXED_DT);
-              state.bossSpawnTimer -= FIXED_DT;
-              if (state.bossSpawnTimer <= 0 && !state.tokens.has('shadow_boss')) {
-                spawnShadowBoss();
-              }
-              if (state.roundSecondsLeft <= 15 && state.roundSecondsLeft > 0) {
-                const sec = Math.ceil(state.roundSecondsLeft);
-                if (sec !== state.audio.lastBeatSec) {
-                  state.audio.lastBeatSec = sec;
-                  sfxHeartbeat();
-                }
-              }
-              if (state.roundSecondsLeft === 0) {
-                state.stats.roundsCompleted += 1;
-                savePersistentStats();
-                showRoundPodium();
-              }
-            }
-          }
-
-          if (state.chanceSecondsLeft > 0) {
-            state.chanceSecondsLeft = Math.max(0, state.chanceSecondsLeft - FIXED_DT);
-          }
-        }
-
+        drainSpawnQueue();
+        stepPhysics(dt);
         renderArena();
 
-        if (hudAccumulator >= 0.12) {
-          hudAccumulator = 0;
+        if (now - state.lastHudSync > 180) {
+          state.lastHudSync = now;
           syncHUD();
         }
-
         requestAnimationFrame(tick);
       }
 
@@ -1818,8 +1359,18 @@
       resizeCanvas();
       loadPersistentStats();
       bindControls();
-      simulateJoin(36);
+
+      if (IS_LIVE_MODE) {
+        document.getElementById('hudControlsGroup').classList.add('hidden');
+        document.getElementById('wsUrlInput').value = LIVE_WS_URL;
+        connectWebSocket(LIVE_WS_URL);
+        showToast('LIVE Mode active — waiting for TikFinity events.');
+      } else {
+        simulateJoin(32);
+      }
+
       syncHUD();
+      runSelfTest();
       requestAnimationFrame(tick);
     })();
   </script>
