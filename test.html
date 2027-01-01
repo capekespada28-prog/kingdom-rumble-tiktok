@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v3.6';
+      const VERSION = 'v3.7';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -2146,6 +2146,22 @@
           }
         }
         if (type !== 'join' && t.bench && !t.boosted) { t.boosted = true; t.queuedAt -= 60000; }
+      }
+
+      // ?auto=1: wishes run by themselves, one at a time, a few seconds after they arrive (looks only). Off unless the host adds it.
+      // Gifts that are no wish still wait for the host's thank-you.
+      const AUTO_WISHES = URL_PARAMS.get('auto') === '1', AUTO_WISH_SECONDS = 5;
+      let autoWishT = AUTO_WISH_SECONDS;
+      function runAutoWish(elapsed) {
+        if (!AUTO_WISHES) return;
+        const w = wishes.find((x) => x.key !== 'thanks');
+        if (!w) { autoWishT = AUTO_WISH_SECONDS; return; }
+        autoWishT -= elapsed;
+        if (autoWishT > 0) return;
+        autoWishT = AUTO_WISH_SECONDS;
+        // the same wish again from the same viewer only restarts the effect, so a pile of Roses counts as one
+        for (let i = wishes.length - 1; i >= 0; i--) if (wishes[i] !== w && wishes[i].key === w.key && wishes[i].userId === w.userId) wishes.splice(i, 1);
+        hostCommand('do', w.no);
       }
 
       let botClock = 0;
@@ -4312,6 +4328,7 @@
 
         drainSpawnQueue();
         manageBots(elapsed);
+        runAutoWish(elapsed);
         manageBoss(elapsed);
         pickFighters(now);
         stepPhysics(dt);

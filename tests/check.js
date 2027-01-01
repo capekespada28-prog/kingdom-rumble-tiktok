@@ -175,6 +175,15 @@ const SMALL = [2700, 725, 275, 122];
       const texts = await p.evaluate(() => { say('u0', '!level'); pump(0.3); const a = document.getElementById('welcome').textContent; for (let i = 0; i < 5; i++) say('u0', '!level'); pump(0.5); return a; }); await p.waitForTimeout(2200);
       const gone = await p.evaluate(() => document.getElementById('welcome').classList.contains('hidden'));
       return [texts === 'u0: Lv 11, Champion, 3 wins' && gone, texts]; }),
+    ...[['off unless asked', undefined], ['on with auto=1', 'auto=1']].map(([word, q]) => check(`automatic wishes: ${word}`, async (p) => {
+      if (q) { await p.goto(p.url() + '&' + q); }
+      const r = await p.evaluate(() => { fill(3); const s = __g.s, left = () => __g.wishes().map((w) => w.userId + ':' + w.key).join(), hp0 = () => hp('u1');
+        for (const t of s.tokens.values()) t.shield = 99; const before = hp0(); // shields stop the fighting, so only a gift could change HP
+        gift('u1', 'Rose', 1); gift('u1', 'Rose', 1); gift('u2', 'Rose', 1); gift('u0', 'Lion', 30000); pump(0.3); const at0 = left();
+        pump(5.2); const at5 = left(), gain = hp0() - before; pump(5.2); const at10 = left();
+        gift('u0', 'Rose', 1); pump(0.3); s.timeLeft = 0.2; pump(7); const podium = left(); return { at0, at5, at10, podium, phase: s.phase, gain, perk: __g.perks().power('u1') }; });
+      const all = 'u1:spin,u1:spin,u2:spin,u0:thanks', good = q ? r.at5 === 'u2:spin,u0:thanks' && r.at10 === 'u0:thanks' : r.at5 === all && r.at10 === all;
+      return [r.at0 === all && good && r.podium.endsWith('u0:spin') && r.phase === 'ROUND_END' && r.gain === 0 && r.perk === 1, JSON.stringify(r)]; })),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {
