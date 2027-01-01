@@ -57,7 +57,7 @@
     spin: 'Their blades spin fast and glow for 10 seconds. Damage stays the same.',
     shake: 'The arena shakes for 3 seconds. Nobody is hurt.',
     grow: 'They look like a giant for 20 seconds. HP and damage stay the same.',
-    thanks: 'Not a wish. Thank them out loud.'
+    thanks: 'Not a wish. Shows "Thank you" and their name on the stream.'
   };
   let game = null, gameAt = -1e9, channel = null, local = [], no = 0, drawn = '';
   const linked = () => !!game && performance.now() - gameAt < 4000;
@@ -112,12 +112,13 @@
       add('p', `${w.gift}${w.count > 1 ? ` x${w.count}` : ''}${w.giftId ? ` (ID ${w.giftId})` : ''}`, 'soft');
       add('p', SAY[w.key] || '');
       const row = add('div', '', 'row');
+      const firstThanks = wishes.findIndex((x) => x.key === 'thanks');
       const btn = (label, cmd, cls) => {
         const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
-        b.disabled = !on && i > 0; // chat commands always act on the oldest wish
+        b.disabled = !on && i !== (cmd === 'thank' ? firstThanks : 0); // chat commands act on the oldest wish; !thank on the oldest thank-you
         b.onclick = () => { b.disabled = true; send(cmd, w.no); }; row.append(b);
       };
-      if (w.key === 'thanks') btn('Thanked', 'skip', 'main');
+      if (w.key === 'thanks') { btn('Show thank you', 'thank', 'main'); btn('Skip', 'skip'); }
       else { btn('Do it', 'do', 'main'); btn('Skip', 'skip'); }
       return li;
     }));

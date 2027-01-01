@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.8.3';
+      const VERSION = 'v2.8.4';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
@@ -2004,7 +2004,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|SHOWDOWN|^(Blade spin|Arena shake|New giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|SHOWDOWN|^(Thank you|Blade spin|Arena shake|New giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2012,7 +2012,7 @@
           const m = welcomes.shift();
           welcoming = !!m;
           el.classList.toggle('hidden', !m);
-          if (m) { el.textContent = m; setTimeout(next, 1800); }
+          if (m) { el.textContent = m; setTimeout(next, m.startsWith('Thank you') ? 3500 : 1800); }
         };
         next();
       }
@@ -2168,6 +2168,7 @@
           t.score = 150; t.shield = FAIR.shieldNew; t.r = computeRadius(150);
         }
         state.early.clear();
+        thanksLater.splice(0).forEach(sayThanks);
         state.spawnQueue.unshift(...state.held.splice(0)); // comments sent during the podium still count
         saveFighters();
         syncHUD();
@@ -2179,7 +2180,7 @@
           if (!ev) continue;
           const id = String(ev.userId || ev.uniqueId || ev.handle || '');
           if (ev.type === 'gift') { addWish(ev); continue; }
-          if (ev.type === 'chat' && HOST_USER && id.toLowerCase() === HOST_USER && /^!(next|do|skip)\b/i.test(ev.comment || ev.message || '')) {
+          if (ev.type === 'chat' && HOST_USER && id.toLowerCase() === HOST_USER && /^!(next|do|skip|thanks?)\b/i.test(ev.comment || ev.message || '')) {
             hostCommand(/^!(\w+)/.exec(ev.comment || ev.message)[1].toLowerCase());
             if (state.phase !== 'ROUND_END') return;
             continue;
@@ -2554,12 +2555,24 @@
         }
       }
 
+      // a thank-you on screen: name only, never the gift or its price, and nothing that helps the fighter
+      const thanksLater = [];
+      function sayThanks(w) {
+        if (state.phase === 'ROUND_END') { thanksLater.push(w); return; } // the winners screen would hide it
+        announce(`Thank you, ${w.who}!`);
+        const t = state.tokens.get(w.userId);
+        if (t && !t.bench) { t.findPulse = 3; addShockwave(t.x, t.y, t.r + 90, '#fb7185'); }
+      }
+
       // ---- host controls ----
       function hostCommand(cmd, no) {
         if (cmd === 'do' || cmd === 'skip') {
           const i = no ? wishes.findIndex((w) => w.no === no) : 0;
           const w = i >= 0 ? wishes.splice(i, 1)[0] : null;
           if (w && cmd === 'do') grantWish(w);
+        } else if (cmd === 'thank' || cmd === 'thanks') { // the oldest gift that isn't a wish
+          const i = wishes.findIndex((w) => no ? w.no === no : w.key === 'thanks');
+          if (i >= 0) sayThanks(wishes.splice(i, 1)[0]);
         } else if (cmd === 'next') {
           if (state.phase === 'ROUND_END') nextRound();
         } else if (cmd === 'boss') queueBoss();
@@ -2633,7 +2646,7 @@
 
           if (type === 'gift') { addWish(ev); continue; }
           if (type === 'chat' && HOST_USER && String(userId).toLowerCase() === HOST_USER) {
-            const c = /^!(do|skip|next|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
+            const c = /^!(do|skip|thanks?|next|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
             if (c) { hostCommand(c[1].toLowerCase()); continue; }
           }
 
@@ -3512,6 +3525,7 @@
         add('Taps: new viewer x10', () => { const id = 'tapper_' + Math.floor(Math.random() * 1e4); enqueueEvent({ type: 'like', userId: id, handle: id, count: 10 }); });
         add('Taps: leader x15', () => { const t = leader(); if (t) enqueueEvent({ type: 'like', userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, count: 15 }); });
         add('Host: do it', () => hostCommand('do'));
+        add('Host: thank', () => hostCommand('thank'));
         add('Host: skip', () => hostCommand('skip'));
         add('Host: pause', () => hostCommand('pause'));
         add('Host: next round', () => hostCommand('next'));
