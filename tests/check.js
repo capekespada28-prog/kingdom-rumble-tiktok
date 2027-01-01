@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const mark = '      let audioCtx = null;';
 if (html.split(mark).length !== 2) throw new Error('hook line not found in ' + file);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
-fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: () => spawnBoss(), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), taps: () => taps };\n${mark}`));
+fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: () => spawnBoss(), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters() };\n${mark}`));
 
 const clock = () => {
   let T = 1000, q = [];
@@ -44,7 +44,7 @@ const SMALL = [2700, 725, 275, 122];
 
   const tapGain = (players, hps, who) => check(`taps raise HP (${players} players, #${who + 1})`, async (p) => {
     const net = await avg(p, 4, ([n, h, id]) => { fill(n, h); const a = hp(id); for (let i = 0; i < 20; i++) { tap(id, 15); pump(2); } return hp(id) - a; }, [players, hps, 'u' + who]);
-    return [net >= 100, `300 taps in 40s = ${net} HP (want 100 or more)`];
+    return [net >= 400, `300 taps in 40s = ${net} HP (want 400 or more)`];
   });
 
   await Promise.all([
@@ -53,6 +53,12 @@ const SMALL = [2700, 725, 275, 122];
       say('a', 'hi'); pump(1); const b = hp('a'); gift('a', 'Rose', 1); gift('a', 'Lion', 30000); __g.enq({ event: 'follow', data: { uniqueId: 'z' } }); __g.enq({ event: 'member', data: { uniqueId: 'y' } }); pump(1);
       const s = __g.s; return [hp('a') === b && !s.tokens.has('z') && !s.tokens.has('y') && __g.wishes().length === 2, `HP ${b} -> ${hp('a')}, ${__g.wishes().length} gifts waiting for the host`]; })),
     check('no gift or coin prompts on screen', (p) => p.evaluate(() => { fill(8); const t = document.body.innerText; return [!/coin|send |gift/i.test(t), 'text checked']; })),
+    check('each tap gives 1 to 5 HP', (p) => p.evaluate(() => {
+      say('a', 'hi'); pump(1); const seen = new Set();
+      for (let i = 0; i < 200; i++) { const b = hp('a'); tap('a', 1); pump(0.05); seen.add(hp('a') - b); }
+      const b = hp('a'); tap('a', 3000); pump(0.1); const big = hp('a') - b;
+      const c = hp('a'); for (let i = 0; i < 20; i++) { tap('a', 50000); pump(0.05); } const huge = hp('a') - c; // no cap on taps or HP
+      return [[...seen].sort().join() === '1,2,3,4,5' && big > 8500 && big < 9500 && huge > 2.99e6 && huge < 3.01e6, `one tap: ${[...seen].sort().join()}; 3,000 taps: ${big} HP; 1,000,000 taps: ${huge} HP`]; })),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {
@@ -67,10 +73,10 @@ const SMALL = [2700, 725, 275, 122];
       return [safe && thanked && did && paused && !(s.pauseT > 0), JSON.stringify({ safe, thanked, did, paused })]; })),
     check('rounds restart by themselves', (p) => p.evaluate(() => { fill(6, [5000]); pump(45); const end = __g.s.phase; pump(12); return [end === 'ROUND_END' && __g.s.phase === 'PLAY' && hp('u0') < 2000, `${end}, then ${__g.s.phase}`]; }), '&round=50'),
     check('a refresh keeps the round', async (p) => {
-      const before = await p.evaluate(() => { fill(6, [5000, 900]); tap('u2', 400); gift('u3', 'Rose', 1); pump(60); __g.save(); return [__g.s.timeLeft, hp('u0'), __g.taps().get('u2').n]; });
+      const before = await p.evaluate(() => { fill(6, [5000, 900]); gift('u3', 'Rose', 1); pump(60); __g.save(); return [__g.s.timeLeft, hp('u0')]; });
       await p.reload();
-      const after = await p.evaluate(() => [__g.s.timeLeft, hp('u0'), __g.taps().get('u2').n, __g.s.tokens.size, __g.wishes().length]);
-      return [Math.abs(after[0] - before[0]) < 2 && Math.abs(after[1] - before[1]) < 2 && after[2] === 400 && after[3] === 6 && after[4] === 1, `clock ${Math.round(before[0])} -> ${Math.round(after[0])}s, HP ${before[1]} -> ${after[1]}, ${after[3]} fighters, ${after[4]} gift`]; }),
+      const after = await p.evaluate(() => [__g.s.timeLeft, hp('u0'), __g.s.tokens.size, __g.wishes().length]);
+      return [Math.abs(after[0] - before[0]) < 2 && Math.abs(after[1] - before[1]) < 2 && after[2] === 6 && after[3] === 1, `clock ${Math.round(before[0])} -> ${Math.round(after[0])}s, HP ${before[1]} -> ${after[1]}, ${after[2]} fighters, ${after[3]} gift`]; }),
     check('a new stream starts fresh', async (p) => {
       await p.evaluate(() => { fill(6, [5000]); pump(60); __g.save(); });
       // the page saves itself while closing, so age the save from the next page, before the game reads it
