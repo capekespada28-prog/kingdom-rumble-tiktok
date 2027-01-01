@@ -1618,8 +1618,10 @@
       const ROUND_SECONDS = Math.max(40, Number(URL_PARAMS.get('round')) || 900);
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
-      const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
-      const VERSION = 'v1.9';
+      const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
+      // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
+      const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
+      const VERSION = 'v2.0';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -2127,7 +2129,11 @@
 
       function nextRound() {
         const players = new Map();
-        for (const t of state.tokens.values()) if (!t.isBot && !t.isBoss) players.set(t.id, t);
+        // only viewers who are still here, and those who were waiting go first
+        const old = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss);
+        for (const t of old.filter((t) => t.bench).concat(old.filter((t) => !t.bench))) if (isActive(t.id)) players.set(t.id, t);
+        for (const [id, t] of knockedOut) if (isActive(id) && !players.has(id)) players.set(id, t);
+        knockedOut.clear();
         const early = new Map(state.early);
         resetBoss();
         state.tokens.clear();
@@ -2169,13 +2175,17 @@
         }
       }
 
-      // ---- roster: only MAX_ON_SCREEN fighters are drawn; the rest wait, keeping their HP
+      // ---- roster: MAX_ON_SCREEN fighters play; the rest wait in line. With a line, a KO removes the
+      // fighter and lets the next one in. Viewers who have gone quiet lose their place in the line.
+      const knockedOut = new Map(); // removed this round; they return next round if still here
       let rosterAt = 0;
       function pickFighters(now) {
         if (!state.rosterDirty && now - rosterAt < 500) return;
         state.rosterDirty = false;
         rosterAt = now;
+        for (const t of state.tokens.values()) if (t.bench === true && !t.isBot && !t.isBoss && !isActive(t.id)) state.tokens.delete(t.id);
         const all = Array.from(state.tokens.values());
+        const room = MAX_ON_SCREEN + (state.tokens.has('shadow_boss') ? 1 : 0); // the boss takes nobody's place
         const top = new Set(all.filter((t) => !t.isBot && !t.isBoss).sort((a, b) => b.score - a.score).slice(0, 3));
         // 0: boss, Titan, top 3. 1: already fighting (until defeated). 2: the waiting line.
         const group = (t) => t.isBoss || t.id === state.titanId || top.has(t) ? 0
@@ -2184,7 +2194,7 @@
         all.sort((a, b) => group(a) - group(b) || (group(a) === 2 ? a.queuedAt - b.queuedAt : (b.lastActive || 0) - (a.lastActive || 0)));
         let waiting = 0;
         all.forEach((t, i) => {
-          if (i >= MAX_ON_SCREEN) {
+          if (i >= room) {
             if (t.bench === false) t.queuedAt = now;
             t.bench = true; waiting++; return;
           }
@@ -2202,12 +2212,12 @@
 
         if (!tok) {
           if (state.tokens.size >= MAX_TOKENS) {
-            let smallest = null;
+            // full: the quietest person in the line gives way, never someone who is fighting
+            let quiet = null;
             for (const t of state.tokens.values()) {
-              if (t.isBoss) continue;
-              if (!smallest || t.score < smallest.score) smallest = t;
+              if (t.bench !== false && !t.isBoss && (!quiet || (lastSeen.get(t.id) || 0) < (lastSeen.get(quiet.id) || 0))) quiet = t;
             }
-            if (smallest) state.tokens.delete(smallest.id);
+            if (quiet) state.tokens.delete(quiet.id);
           }
           const padX = 56;
           const x = isBoss ? state.worldW / 2 : padX + Math.random() * Math.max(40, state.worldW - padX * 2);
@@ -2313,7 +2323,9 @@
           victim.tier = 0;
           victim.burnT = 0; victim.slowT = 0; victim.trail = null;
           if (state.waiting > 0 && victim.id !== state.titanId) {
-            victim.bench = true; victim.queuedAt = performance.now();
+            state.tokens.delete(victim.id);
+            delete store.fighters[victim.id];
+            if (!victim.isBot) knockedOut.set(victim.id, { handle: victim.handle, avatarUrl: victim.avatarUrl });
             state.rosterDirty = true;
           }
           for (const o of state.tokens.values()) {
@@ -2435,12 +2447,21 @@
         return ev;
       }
 
+      const lastSeen = new Map(); // userId -> time; TikTok doesn't say when someone leaves
+      const isActive = (id) => performance.now() - (lastSeen.has(id) ? lastSeen.get(id) : -1e12) < ACTIVE_MS;
+      function markSeen(id) {
+        lastSeen.delete(id); lastSeen.set(id, performance.now()); // newest last
+        if (lastSeen.size > 3000) lastSeen.delete(lastSeen.keys().next().value);
+      }
+
       const seen = new Map();
       function enqueueEvent(input, source = 'local') {
         if (Array.isArray(input)) { input.slice(0, 200).forEach((e) => enqueueEvent(e, source)); return; }
         let raw = null;
         try { raw = normalizeEvent(input); } catch (_) {}
         if (!raw || typeof raw !== 'object' || (!raw.type && !raw.userId && !raw.handle)) return;
+        const who = raw.userId || raw.uniqueId || raw.handle;
+        if (who) markSeen(String(who)); // being here never gives HP; it only keeps the place
         const d = (input && input.data) || input;
         const msgId = d.msgId || d.eventId;
         const key = msgId ? `id:${msgId}` : [raw.type, raw.userId || raw.handle, raw.comment || raw.message, raw.coins, raw.count].join('|');
@@ -2525,7 +2546,7 @@
       function tellHost() {
         if (!hostChannel) return;
         hostChannel.postMessage({ from: 'game', build: IS_TEST ? 'TESTER' : 'LIVE', version: VERSION, wishes: wishes.slice(0, 30), total: wishes.length,
-          phase: state.phase, timeLeft: Math.ceil(state.timeLeft), players: state.tokens.size, pauseT: Math.ceil(state.pauseT || 0),
+          phase: state.phase, timeLeft: Math.ceil(state.timeLeft), players: state.tokens.size - (state.waiting || 0), waiting: state.waiting || 0, pauseT: Math.ceil(state.pauseT || 0),
           boss: state.tokens.has('shadow_boss') ? 'fighting' : bossPending || bossWarn > 0 ? 'queued' : 'none',
           tikfinity: !!((state.ws && state.ws.readyState === 1) || (source && source.readyState === 1) || performance.now() - httpOkAt < 6000) });
       }
@@ -2680,6 +2701,7 @@
       function resetRound() {
         state.tokens.clear();
         resetBoss();
+        knockedOut.clear();
         clearRoundState();
         state.held.length = 0;
         store = { fighters: {}, likes: 0 };
@@ -3214,7 +3236,7 @@
         const waiting = state.waiting || 0;
         $('waitingInfo').classList.toggle('hidden', !waiting);
         $('hintRow').classList.toggle('hidden', waiting > 0);
-        setText('waitingInfo', `${waiting} waiting. A KO lets the next in.`);
+        setText('waitingInfo', `${waiting} waiting. Knocked out? Comment to rejoin.`);
 
         const cutoff = performance.now() - 3000;
         state.koFeed = state.koFeed.filter((k) => k.id > cutoff);
@@ -3343,6 +3365,7 @@
         add('Wish: drop', gift('Finger Heart', 5, 1));
         add('Wish: grow', gift('Third gift', 10, 1));
         add('Other gift', gift('Doughnut', 30, 1));
+        add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
         add('Host: do it', () => hostCommand('do'));
         add('Host: skip', () => hostCommand('skip'));
         add('Host: pause', () => hostCommand('pause'));
