@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kingdom Rumble: host window (private)</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 560px; padding: 16px; background: #0d0618; color: #f8fafc; font: 16px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 2px; color: #f5c84c; }
+  h2 { font-size: 16px; margin: 20px 0 8px; }
+  p { margin: 4px 0; }
+  .soft { color: #c4b5d8; font-size: 14px; }
+  #status { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: #1d1030; border-left: 4px solid #f5c84c; }
+  #status.ok { border-color: #34d399; }
+  #status.bad { border-color: #f87171; }
+  button { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 10px; font: inherit; font-weight: 700; color: #fff; background: #4c3470; cursor: pointer; }
+  button.main { background: #f5c84c; color: #1a0f05; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  li { padding: 12px; border-radius: 12px; background: #1d1030; overflow-wrap: anywhere; }
+  li .row { margin-top: 8px; }
+  li b { font-size: 18px; }
+</style>
+</head>
+<body>
+<h1>Host window</h1>
+<p class="soft">Only for you. Don't add this page to LIVE Studio.</p>
+<div id="status" role="status">Looking for the game...</div>
+
+<h2>Wishes <span id="count"></span></h2>
+<ul id="list"></ul>
+<p id="empty" class="soft">No wishes waiting. Talk with your viewers.</p>
+
+<h2>Game</h2>
+<div class="row">
+  <button id="next">Start next round</button>
+  <button id="boss">Call boss raid</button>
+  <button id="pause">Pause &amp; chat (20s)</button>
+</div>
+<p id="note" class="soft"></p>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  // same rules as GIFT_RULES in the game; used only when the game can't be reached from this browser
+  const RULES = {
+    weapon: { ids: [5655], names: ['rose'],         coins: 1,  label: 'Change weapon' },
+    drop:   { ids: [],     names: ['finger heart'], coins: 5,  label: 'Drop weapons' },
+    grow:   { ids: [],     names: [],               coins: 10, label: 'Grow big' }
+  };
+  const SAY = {
+    weapon: 'Say their name and the new look is theirs. Damage stays the same.',
+    drop: 'Tell everyone weapons go away for 15 seconds.',
+    grow: 'They look like a giant for 20 seconds. HP and damage stay the same.',
+    thanks: 'Not a wish. Thank them out loud.'
+  };
+  let game = null, gameAt = -1e9, channel = null, local = [], no = 0, drawn = '';
+  const linked = () => !!game && performance.now() - gameAt < 4000;
+
+  // LIVE file first, then the tester
+  const channels = ['kingdom-rumble-host', 'kingdom-rumble-host_test'].map((name) => {
+    const c = new BroadcastChannel(name);
+    c.onmessage = (e) => {
+      if (!e.data || e.data.from !== 'game') return;
+      if (linked() && channel !== c && channel === channels[0]) return;
+      channel = c; game = e.data; gameAt = performance.now(); local = [];
+      draw();
+    };
+    return c;
+  });
+  const hello = () => channels.forEach((c) => c.postMessage({ from: 'host', cmd: 'hello' }));
+  hello(); setInterval(() => { hello(); draw(); }, 1000);
+
+  async function send(cmd, wishNo) {
+    if (linked()) { channel.postMessage({ from: 'host', cmd, no: wishNo }); return; }
+    if (wishNo) local = local.filter((w) => w.no !== wishNo);
+    try { await navigator.clipboard.writeText(`!${cmd}`); $('note').textContent = `Copied. Paste !${cmd} in your LIVE chat.`; }
+    catch (_) { $('note').textContent = `Type !${cmd} in your LIVE chat.`; }
+    draw();
+  }
+
+  function draw() {
+    const on = linked();
+    const wishes = on ? game.wishes : local;
+    const st = $('status');
+    st.className = on ? (game.tikfinity ? 'ok' : 'bad') : 'bad';
+    const text = on
+      ? `Connected to ${game.build} ${game.version}. ${game.players} players. ${game.tikfinity ? 'TikFinity is on.' : 'The game has no TikFinity connection.'}`
+      : 'The game is not open in this browser. The buttons copy a command: paste it in your LIVE chat from your host account. The game link needs &host=yourusername.';
+    if (st.textContent !== text) st.textContent = text;
+    $('next').disabled = on && game.phase !== 'ROUND_END';
+    $('next').className = on && game.phase === 'ROUND_END' ? 'main' : '';
+    $('boss').disabled = on && (game.boss !== 'none' || game.phase !== 'PLAY');
+    $('boss').textContent = on && game.boss === 'queued' ? 'Boss raid is coming' : on && game.boss === 'fighting' ? 'Boss raid is on' : 'Call boss raid';
+    $('pause').disabled = on && game.phase !== 'PLAY';
+    $('pause').textContent = on && game.pauseT ? `End pause (${game.pauseT}s)` : 'Pause & chat (20s)';
+    const total = on ? game.total : local.length;
+    $('count').textContent = total ? `(${total})` : '';
+    $('empty').hidden = !!wishes.length;
+    const key = `${on}|${wishes.map((w) => w.no).join()}`;
+    if (key === drawn) return; // don't rebuild buttons under the mouse
+    drawn = key;
+    $('list').replaceChildren(...wishes.map((w, i) => {
+      const li = document.createElement('li');
+      const add = (tag, txt, cls) => { const e = document.createElement(tag); e.textContent = txt; if (cls) e.className = cls; li.append(e); return e; };
+      add('b', `${w.who}: ${w.label}`);
+      add('p', `${w.gift}${w.count > 1 ? ` x${w.count}` : ''}${w.giftId ? ` (ID ${w.giftId})` : ''}`, 'soft');
+      add('p', SAY[w.key] || '');
+      const row = add('div', '', 'row');
+      const btn = (label, cmd, cls) => {
+        const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
+        b.disabled = !on && i > 0; // chat commands always act on the oldest wish
+        b.onclick = () => { b.disabled = true; send(cmd, w.no); }; row.append(b);
+      };
+      if (w.key === 'thanks') btn('Thanked', 'skip', 'main');
+      else { btn('Do it', 'do', 'main'); btn('Skip', 'skip'); }
+      return li;
+    }));
+  }
+  $('next').onclick = () => send('next');
+  $('boss').onclick = () => send('boss');
+  $('pause').onclick = () => send(linked() && game.pauseT ? 'resume' : 'pause');
+
+  // own TikFinity connection, so wishes show even when the game runs inside LIVE Studio
+  const seen = new Set();
+  function onGift(d) {
+    const g = d.giftDetails || d.gift || {}, u = d.user || d;
+    const pick = (...v) => v.find((x) => x !== undefined && x !== null && x !== '');
+    if (Number(pick(d.giftType, g.giftType, g.type)) === 1 && ![true, 1, '1', 'true'].includes(pick(d.repeatEnd, g.repeatEnd))) return;
+    if (d.msgId) { if (seen.has(d.msgId)) return; seen.add(d.msgId); }
+    const id = Number(pick(d.giftId, g.giftId, g.id)) || 0, name = String(pick(d.giftName, g.giftName, g.name) || '');
+    const coins = Number(pick(d.diamondCount, g.diamondCount)) || 1, n = name.trim().toLowerCase();
+    const all = Object.entries(RULES);
+    const hit = (id && all.find(([, r]) => r.ids.includes(id))) || (n && all.find(([, r]) => r.names.includes(n)))
+      || all.find(([, r]) => !r.names.length && r.coins === coins) || ['thanks', { label: 'Say thanks' }];
+    local.push({ no: ++no, key: hit[0], label: hit[1].label, who: String(u.nickname || u.uniqueId || 'viewer').slice(0, 18),
+      gift: name || 'Gift', giftId: id, count: Math.max(1, Number(pick(d.repeatCount, g.repeatCount)) || 1) });
+    if (local.length > 100) local.shift();
+    draw();
+  }
+  (function connect() {
+    let ws;
+    try { ws = new WebSocket(new URLSearchParams(location.search).get('ws') || 'ws://127.0.0.1:21213'); } catch (_) { return; }
+    ws.onmessage = (e) => { try { const m = JSON.parse(e.data); if (!linked() && m.event === 'gift') onGift(m.data || {}); } catch (_) {} };
+    ws.onclose = () => setTimeout(connect, 3000);
+  })();
+  draw();
+})();
+</script>
+</body>
+</html>
