@@ -26,7 +26,9 @@ Each game file is self-contained, with Tailwind already compiled in. New utility
 - Crowd mode turns on above 30 players and off at 24 or fewer.
 - The boss is a timed raid that can't KO players. It must not overpower them early in a round.
 - No team battle mode.
-- **Safe mode (v1.6):** never prompt for taps or gifts, and never give power or rewards for them. No bots. Only comments join.
+- **Safe mode:** never prompt for taps or gifts, never show coin prices, and never give power or rewards for them. No bots. Only comments join. `index.html` and any `?mode=live` page are always safe.
+- **Sandbox:** only `test.html` without `?mode=live`. Gift effects (`GIFT_RULES`), bots and fake viewers run there and nowhere else. `test.html?safe=1` previews the safe rules with the Bridge.
+- The overlay can't open TikTok's gift panel. The tappable gift bar seen on other streams is TikTok's own Viewer Wishes, set up in LIVE Studio.
 
 ## Testing
 Use Playwright with a fake WebSocket. Check more than page errors:
