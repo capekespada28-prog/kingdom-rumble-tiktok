@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const mark = '      let audioCtx = null;';
 if (html.split(mark).length !== 2) throw new Error('hook line not found in ' + file);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
-fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), careers: () => careers, level: (id) => levelOf(careers[id]), title: (id) => titleOf(careers[id]), effects: (id) => ({ spin: spins.has(id), shake: state.quakeT > 0, grow: grows.has(id) }), perks: () => ({ guard: guards.size, spin: spins.size, power: (id) => bladePower(state.tokens.get(id) || { id }) }) };\n${mark}`));
+fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), careers: () => careers, level: (id) => levelOf(careers[id]), title: (id) => titleOf(careers[id]), effects: (id) => ({ spin: spins.has(id), shake: state.quakeT > 0, grow: grows.has(id) }), view: () => ({ ...view }), perks: () => ({ guard: guards.size, spin: spins.size, power: (id) => bladePower(state.tokens.get(id) || { id }) }) };\n${mark}`));
 
 const clock = () => {
   let T = 1000, q = [];
@@ -184,6 +184,16 @@ const SMALL = [2700, 725, 275, 122];
         gift('u0', 'Rose', 1); pump(0.3); s.timeLeft = 0.2; pump(7); const podium = left(); return { at0, at5, at10, podium, phase: s.phase, gain, perk: __g.perks().power('u1') }; });
       const all = 'u1:spin,u1:spin,u2:spin,u0:thanks', good = q ? r.at5 === 'u2:spin,u0:thanks' && r.at10 === 'u0:thanks' : r.at5 === all && r.at10 === all;
       return [r.at0 === all && good && r.podium.endsWith('u0:spin') && r.phase === 'ROUND_END' && r.gain === 0 && r.perk === 1, JSON.stringify(r)]; })),
+    ...[['small game', 12], ['crowd', 42]].map(([word, n]) => check(`a giant never covers a boss: ${word}`, (p) => p.evaluate((n) => {
+      fill(n); const s = __g.s, grown = s.tokens.get('u1'); grown.color = '#00ff00'; grown.score = 90000; pump(4); __g.boss(); pump(0.5); // a full-grown giant and a beaten-down, smaller boss
+      const boss = s.tokens.get('shadow_boss'), big = s.tokens.get('u1'), g = document.getElementById('rumbleCanvas').getContext('2d'); let worst = 0;
+      for (let i = 0; i < 20; i++) {
+        boss.score = Math.max(50, boss.raidMax * 0.05); big.score = 90000; big.x = boss.x + 2; big.y = boss.y; big.vx = boss.vx; big.vy = boss.vy; pump(1 / 60);
+        const v = __g.view(), R = Math.round(boss.r * 0.5 * v.k), d = g.getImageData(Math.round(v.x + boss.x * v.k) - R, Math.round(v.y + boss.y * v.k) - R, 2 * R, 2 * R).data; let green = 0;
+        for (let k = 0; k < d.length; k += 4) if (d[k] < 40 && d[k + 1] > 200 && d[k + 2] < 40) green++;
+        worst = Math.max(worst, green / (d.length / 4));
+      }
+      return [worst < 0.02, `${Math.round(worst * 100)}% of the face covered at most`]; }, n))),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     ...[['in a small game', 5], ['in a crowd', 45], ['during a boss raid', 8, 'boss'], ['during a chat break', 5, 'pause'], ['on the winners screen', 5, 'podium'], ['with a second host', 5, 'second']].map(([word, n, when]) =>
       check(`host !dash starts each gift's effect ${word}`, async (p) => {

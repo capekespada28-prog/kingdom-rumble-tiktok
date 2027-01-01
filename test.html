@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v3.7';
+      const VERSION = 'v3.8';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -3772,7 +3772,7 @@
         // only the HP shows, inside the bubble. Big fighters choose first, and a label stays put for a moment, so nothing flickers.
         const LABEL_HOLD = 1800;
         const drawLabels = (shown) => {
-          const now = performance.now(), h = nameFont * 2.4, taken = [];
+          const now = performance.now(), h = nameFont * 2.4, taken = [], raids = [];
           const rank = (t) => t.isBoss ? 1e12 : t.id === state.titanId ? 1e11 : state.topIds.has(t.id) ? 1e10 + t.score : t.score;
           const order = shown.slice().sort((a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : 1));
           for (const t of order) {
@@ -3795,18 +3795,27 @@
             if (spot === 'in') { blitText(hp, t.x, t.y + r * 0.55); continue; }
             const b = box(spot);
             taken.push(b);
-            if (t.isBoss) { drawRaidLabel(t, t.x, b.y, nameFont); continue; }
+            if (t.isBoss) { raids.push([t, b.y]); continue; }
             if (state.topIds.has(t.id)) { ctx.fillStyle = 'rgba(7,4,13,0.72)'; ctx.fillRect(b.x, b.y, b.w, b.h); }
             blitText(label, t.x, b.y + nameFont * 0.65);
             blitText(hp, t.x, b.y + nameFont * 1.7);
           }
+          for (const [t, y] of raids) drawRaidLabel(t, t.x, y, nameFont); // last, so nothing covers it
         };
         const giants = [];
-        for (const t of tokens) if (grows.has(t.id)) giants.push(t); else drawFighter(t);
+        for (const t of tokens) if (t.isBoss) continue; else if (grows.has(t.id)) giants.push(t); else drawFighter(t);
         for (const t of giants) { const r = t.r; t.r = r * giantScale(t); drawFighter(t); t.r = r; }
         tokens.forEach(drawLevelBadge); // under the labels, so HP is always readable
-        if (state.packed) for (const t of tokens) { const r = t.r; t.r = r * giantScale(t); drawPackedText(t); t.r = r; }
-        else drawLabels(tokens);
+        // bosses go in front of every fighter and weapon; in a crowd also in front of the fighters' numbers
+        const bosses = tokens.filter((t) => t.isBoss);
+        if (state.packed) {
+          for (const t of tokens) if (!t.isBoss) { const r = t.r; t.r = r * giantScale(t); drawPackedText(t); t.r = r; }
+          bosses.forEach(drawFighter);
+          bosses.forEach(drawPackedText);
+        } else {
+          bosses.forEach(drawFighter);
+          drawLabels(tokens);
+        }
         if (state.packed) tokens.forEach(drawCrowdName);
 
         for (const z of state.bolts) {
