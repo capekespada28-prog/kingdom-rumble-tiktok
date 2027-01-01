@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.9.2';
+      const VERSION = 'v2.9.3';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
@@ -1861,7 +1861,8 @@
       }
 
       function sanitizeHandle(name) {
-        return String(name || 'viewer').replace(/[<>&"'`\x00-\x1f]/g, '').trim().slice(0, 18) || 'viewer';
+        // cut by whole characters: fancy letters and emoji take two units each, and half of one shows as a broken sign
+        return Array.from(String(name || 'viewer').replace(/[<>&"'`\x00-\x1f]/g, '').trim()).slice(0, 18).join('') || 'viewer';
       }
 
       function sanitizeAvatarUrl(url) {

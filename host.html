@@ -139,7 +139,7 @@
     const all = Object.entries(RULES);
     const hit = (id && all.find(([, r]) => r.ids.includes(id))) || (n && all.find(([, r]) => r.names.includes(n)))
       || all.find(([, r]) => !r.names.length && r.coins === coins) || ['thanks', { label: 'Say thanks' }];
-    local.push({ no: ++no, key: hit[0], label: hit[1].label, who: String(u.nickname || u.uniqueId || 'viewer').slice(0, 18),
+    local.push({ no: ++no, key: hit[0], label: hit[1].label, who: Array.from(String(u.nickname || u.uniqueId || 'viewer')).slice(0, 18).join(''),
       gift: name || 'Gift', giftId: id, count: Math.max(1, Number(pick(d.repeatCount, g.repeatCount)) || 1) });
     if (local.length > 100) local.shift();
     draw();

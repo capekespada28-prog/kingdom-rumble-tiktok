@@ -75,6 +75,10 @@ const SMALL = [2700, 725, 275, 122];
         const waiting = __g.wishes().length, effect = heard(() => say('me', '!do'));
         pump(6); notes.length = 0; for (let i = 0; i < 60; i++) gift('z', 'Rose', 1); pump(0.5); const flood = notes.length / 3;
         return [new Set(tunes).size === 6 && !tunes.includes('') && again && waiting === 7 && !!effect && flood >= 3 && flood <= 12, `${new Set(tunes).size} of 6 tunes differ, approval sound ${effect}, 60 roses at once play ${flood} tunes`]; }); }),
+    check('fancy names are not cut in half', (p) => p.evaluate(() => {
+      const bold = Array.from('Luis Miguelena').map((c) => /[a-z]/.test(c) ? String.fromCodePoint(0x1D41A + c.charCodeAt(0) - 97) : /[A-Z]/.test(c) ? String.fromCodePoint(0x1D400 + c.charCodeAt(0) - 65) : c).join('');
+      __g.enq({ event: 'chat', data: { uniqueId: 'l', nickname: bold, comment: 'hi' } }); pump(0.5);
+      return [__g.s.tokens.get('l').handle === bold, __g.s.tokens.get('l').handle]; })),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {
