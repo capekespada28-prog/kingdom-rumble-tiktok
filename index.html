@@ -1623,10 +1623,15 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.7';
+      const VERSION = 'v2.8.2';
       // boss raid event: tune here
-      const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
+      // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
+      const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
+      // fairness: tune here
+      const FAIR = { shieldNew: 6, shieldKo: 4, weakBelow: 300, weakDamage: 0.5, // new and small fighters last longer
+        upset: 0.25, upsetPart: 0.005, upsetSteal: 0.3, kingSteal: 0.6,           // the smaller one can win a clash; hits on #1 pay double
+        dashSeconds: 0.7, dashSpeed: 340 };
       const IS_TEST = /test\.html$/i.test(window.location.pathname);
       // SANDBOX: test.html without ?mode=live. Everything else is SAFE, always: only comments join,
       // no bots or fake crowd, and gifts get a thank-you but no effect. ?safe=1 previews safe rules with the Bridge.
@@ -1653,8 +1658,10 @@
           || { key: 'thanks', by: 'no match', label: 'Say thanks' };
       }
       const HOST_USER = (URL_PARAMS.get('host') || '').replace(/^@/, '').toLowerCase();
-      // LIVE Studio draws its wishes bar over this corner (logical px), so fighters stay out. ?bar=0 turns it off.
-      const WISH_BAR = URL_PARAMS.get('bar') === '0' ? null : { left: 345, bottom: 445 };
+      // LIVE Studio draws its wishes bar over this corner (logical px), so fighters stay out.
+      // The space fits the collapsed bar (one wish). ?bar=full fits the open bar, ?bar=0 turns it off, ?bar=300 sets the height.
+      const BAR = URL_PARAMS.get('bar');
+      const WISH_BAR = BAR === '0' ? null : { left: 345, bottom: BAR === 'full' ? 445 : Math.min(600, Number(BAR) || 205) };
       document.getElementById('arenaFrame').classList.toggle('wish-bar', !!WISH_BAR);
       const PAUSE_SECONDS = 20;
       const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
@@ -1902,13 +1909,15 @@
           rec = { img, status: 'loading' };
           if (state.avatars.size >= 340) state.avatars.delete(state.avatars.keys().next().value);
           img.onload = () => {
-            const c = document.createElement('canvas');
-            c.width = c.height = 192;
-            const g = c.getContext('2d');
-            g.beginPath(); g.arc(96, 96, 96, 0, Math.PI * 2); g.clip();
+            // keep a square copy, never bigger than the photo itself; portrait() cuts the circle at the exact size drawn
             const side = Math.min(img.width, img.height);
-            g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 192, 192);
-            rec.circle = c; rec.status = 'ok';
+            const px = Math.max(1, Math.min(side, state.avatars.size > 100 ? 192 : 320));
+            const c = document.createElement('canvas');
+            c.width = c.height = px;
+            const g = c.getContext('2d');
+            g.imageSmoothingQuality = 'high';
+            g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, px, px);
+            rec.square = c; rec.status = 'ok'; rec.img = null;
           };
           img.onerror = () => { rec.status = 'err'; };
           img.src = url;
@@ -2072,11 +2081,13 @@
 
       function face(r) {
         const c = document.createElement('canvas');
-        c.width = c.height = 128;
+        c.width = c.height = 192;
         c.style.cssText = 'width:64px;height:64px;flex:none';
         const g = c.getContext('2d');
         const rec = r.url ? state.avatars.get(r.url) : null;
-        if (rec && rec.circle) g.drawImage(rec.circle, 0, 0, 128, 128);
+        g.scale(1.5, 1.5);
+        g.imageSmoothingQuality = 'high';
+        if (rec && rec.square) { g.beginPath(); g.arc(64, 64, 64, 0, Math.PI * 2); g.clip(); g.drawImage(rec.square, 0, 0, 128, 128); }
         else {
           g.fillStyle = r.color; g.beginPath(); g.arc(64, 64, 64, 0, Math.PI * 2); g.fill();
           g.fillStyle = '#fff'; g.font = '800 48px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -2153,7 +2164,7 @@
         for (const [id, t] of players) upsertToken({ userId: id, handle: t.handle, avatarUrl: t.avatarUrl });
         for (const [id, e] of early) {
           const t = upsertToken({ userId: id, handle: e.handle, avatarUrl: e.avatarUrl });
-          t.score = 150; t.shield = 3; t.r = computeRadius(150);
+          t.score = 150; t.shield = FAIR.shieldNew; t.r = computeRadius(150);
         }
         state.early.clear();
         state.spawnQueue.unshift(...state.held.splice(0)); // comments sent during the podium still count
@@ -2240,7 +2251,7 @@
             x, y,
             vx: (Math.random() - 0.5) * 140,
             vy: (Math.random() - 0.5) * 140,
-            score: isBoss ? Math.max(2500, deltaScore) : 100 + deltaScore, // first gift counts in full
+            score: isBoss ? BOSS.minHp : 100 + deltaScore, // first gift counts in full
             r: 22,
             tier: 0,
             kos: 0,
@@ -2259,7 +2270,7 @@
           tok.r = computeRadius(tok.score, isBoss);
           tok.tier = isBoss ? 2 : weaponTier(tok.score);
           tok.milestone = milestoneOf(tok.score);
-          tok.shield = isBoss ? 0 : 2.5;
+          tok.shield = isBoss ? 0 : FAIR.shieldNew;
           state.tokens.set(id, tok);
           state.rosterDirty = true;
         } else {
@@ -2328,7 +2339,8 @@
           victim.vx = (Math.random() - 0.5) * 180;
           victim.vy = (Math.random() - 0.5) * 180;
           victim.pulse = 1;
-          victim.shield = 2.5;
+          victim.shield = FAIR.shieldKo;
+          victim.dashT = 0;
           victim.milestone = 0;
           victim.tier = 0;
           victim.burnT = 0; victim.slowT = 0; victim.trail = null;
@@ -2378,15 +2390,19 @@
           else { weaponHit(a, b); weaponHit(b, a); }
           return;
         }
-        if (a.score >= b.score) {
-          b.score = Math.max(0, b.score - dmg);
-          a.score = Math.max(0, a.score + steal);
-          spawnFloatingText(b.x, b.y - b.r - 10, `-${dmg}`, '#fda4af', 12);
-        } else {
-          a.score = Math.max(0, a.score - dmg);
-          b.score = Math.max(0, b.score + steal);
-          spawnFloatingText(a.x, a.y - a.r - 10, `-${dmg}`, '#fda4af', 12);
-        }
+        // the bigger fighter usually wins; a dash always wins, and now and then the smaller one does
+        const big = a.score >= b.score ? a : b, small = big === a ? b : a;
+        const dashes = (t) => t.dashT > 0;
+        const upset = dashes(small) !== dashes(big) ? dashes(small) : Math.random() < FAIR.upset;
+        const winner = upset ? small : big, loser = upset ? big : small;
+        const hit = upset ? Math.round(Math.max(dmg, big.score * FAIR.upsetPart))
+          : loser.score < FAIR.weakBelow ? Math.max(2, Math.round(dmg * FAIR.weakDamage)) : dmg;
+        const king = upset && loser.id === state.crownLeaderId;
+        const gain = upset ? Math.round(hit * (king ? FAIR.kingSteal : FAIR.upsetSteal)) : steal;
+        loser.score = Math.max(0, loser.score - hit);
+        winner.score += gain;
+        spawnFloatingText(loser.x, loser.y - loser.r - 10, `-${hit}`, '#fda4af', 12);
+        if (king && hit >= 40) spawnFloatingText(winner.x, winner.y - winner.r - 12, `Crown hit +${gain}`, '#fde68a', 13);
 
         a.r = computeRadius(a.score, a.isBoss);
         b.r = computeRadius(b.score, b.isBoss);
@@ -2637,7 +2653,7 @@
             const msg = String(ev.message || ev.comment || '').trim().toLowerCase();
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: SAFE_MODE ? 0 : 5 * mult });
             if (msg.startsWith('!dash') && tok.dashCd <= 0) {
-              tok.dashCd = 6;
+              tok.dashCd = 6; tok.dashT = FAIR.dashSeconds;
               let nearest = null;
               let bestD = Infinity;
               for (const other of state.tokens.values()) {
@@ -2647,8 +2663,8 @@
               }
               if (nearest) {
                 const ang = Math.atan2(nearest.y - tok.y, nearest.x - tok.x);
-                tok.vx += Math.cos(ang) * 340;
-                tok.vy += Math.sin(ang) * 340;
+                tok.vx += Math.cos(ang) * FAIR.dashSpeed;
+                tok.vy += Math.sin(ang) * FAIR.dashSpeed;
                 spawnFloatingText(tok.x, tok.y - tok.r - 12, 'DASH!', '#67e8f9', 13);
               }
             } else if (msg.startsWith('!find')) tok.findPulse = 2.4;
@@ -2676,17 +2692,24 @@
 
       const playerCount = () => state.tokens.size - (state.tokens.has('shadow_boss') ? 1 : 0);
 
+      // who can fight right now: on screen, not in the waiting line
+      function raidScale() {
+        const f = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss && !t.bench);
+        const avgHp = f.length ? f.reduce((sum, t) => sum + t.score, 0) / f.length : 0;
+        const raw = f.length * (BOSS.hpPerPlayer + BOSS.avgShare * Math.min(BOSS.avgCap, avgHp));
+        return { players: f.length, avgHp: Math.round(avgHp), hp: Math.min(BOSS.maxHp, Math.max(BOSS.minHp, Math.round(raw / 50) * 50)) };
+      }
+
       function spawnBoss() {
         if (state.tokens.has('shadow_boss') || state.phase !== 'PLAY') return;
         resetBoss();
-        const players = Array.from(state.tokens.values()).filter((t) => !t.isBot).length;
-        const hp = Math.min(BOSS.maxHp, Math.max(BOSS.minHp, players * BOSS.hpPerPlayer));
+        const { players, hp } = raidScale();
         const b = upsertToken({ userId: 'shadow_boss', handle: 'SHADOW BOSS', isBoss: true });
-        b.score = hp; b.shield = 0; b.r = computeRadius(hp, true);
+        b.score = hp; b.raidMax = hp; b.shield = 0; b.r = computeRadius(hp, true);
         bossLeft = BOSS.seconds;
         bossAt = performance.now();
         addShockwave(b.x, b.y, 190, '#e879f9');
-        announce(`Boss raid! Hit it, win +${BOSS.reward} HP`);
+        announce(`Boss raid: ${players} vs ${fmtNum(hp)} HP! Win +${BOSS.reward}`);
         sfxTierUp();
       }
 
@@ -2851,7 +2874,7 @@
           if (state.packed) {
             t.vx += (Math.random() - 0.5) * 220 * dt; t.vy += (Math.random() - 0.5) * 220 * dt;
             const v = Math.hypot(t.vx, t.vy);
-            const cap = t.slowT > 0 ? 15 : 70;
+            const cap = t.dashT > 0 ? FAIR.dashSpeed : t.slowT > 0 ? 15 : 70; // a dash must beat the crowd speed limit
             if (v > cap) { t.vx *= cap / v; t.vy *= cap / v; }
             continue;
           }
@@ -2874,8 +2897,8 @@
         // room for orbiting blades (r + 24) and for the name under the bubble
         const clampToken = (t) => {
           const r = t.r * giantScale(t);
-          const side = state.packed ? r + 1 : Math.max(r + 24, t.labelHalf || 0);
-          const reach = state.packed ? r + 1 : r + 24;
+          const side = state.packed ? r + 1 : Math.max(r + 24 * weaponScale(r), t.labelHalf || 0);
+          const reach = state.packed ? r + 1 : r + 24 * weaponScale(r);
           const below = state.packed ? 1 : 48;
           if (t.x - side < minX) { t.x = minX + side; t.vx = Math.abs(t.vx) * 0.85; }
           if (t.x + side > maxX) { t.x = maxX - side; t.vx = -Math.abs(t.vx) * 0.85; }
@@ -2921,6 +2944,7 @@
           } else t.trail = null;
           const m = milestoneOf(t.score);
           t.milestone = m;
+          if (t.dashT > 0) t.dashT = Math.max(0, t.dashT - dt);
           if (t.dashCd > 0) t.dashCd = Math.max(0, t.dashCd - dt);
 
           if (!state.packed) t.vx += (w * 0.5 - t.x) * 0.045 * dt;
@@ -3021,29 +3045,46 @@
         }
       }
 
+      // Sprites are painted at the size they really appear: canvas pixels x camera zoom, rounded up to 1/8 steps.
+      // Old sizes drop out by themselves (least recently used first), so a zoom never empties the whole cache.
       const sprites = new Map();
-      function sprite(key, w, h, paint) {
+      const SPRITE_PIXELS = 12e6; // about 48 MB
+      let spritePixels = 0, portraitBuilds = 0;
+      const view = { k: 1, x: 0, y: 0 }; // device pixels per world unit, and where the arena starts
+      const spriteRes = () => Math.ceil(view.k * 8 - 0.05) / 8;
+      function sprite(key, w, h, paint, res = spriteRes()) {
+        key = `${res}|${key}`;
         let c = sprites.get(key);
-        if (c) return c;
-        if (sprites.size >= 1600) sprites.clear();
+        if (c) { sprites.delete(key); sprites.set(key, c); return c; }
         c = document.createElement('canvas');
-        c.width = Math.max(1, Math.ceil(w * state.dpr));
-        c.height = Math.max(1, Math.ceil(h * state.dpr));
-        c.w = c.width / state.dpr; c.h = c.height / state.dpr;
+        if (typeof w === 'function') w = w();
+        c.width = Math.max(1, Math.ceil(w * res));
+        c.height = Math.max(1, Math.ceil(h * res));
+        c.w = c.width / res; c.h = c.height / res;
         const g = c.getContext('2d');
-        g.scale(state.dpr, state.dpr);
+        g.imageSmoothingQuality = 'high';
+        g.scale(res, res);
         paint(g, c.w, c.h);
         sprites.set(key, c);
+        spritePixels += c.width * c.height;
+        for (const [k, old] of sprites) {
+          if (spritePixels <= SPRITE_PIXELS || old === c) break;
+          sprites.delete(k); spritePixels -= old.width * old.height;
+        }
         return c;
       }
       const blit = (c, x, y) => ctx.drawImage(c, x - c.w / 2, y - c.h / 2, c.w, c.h);
+      // text goes on whole pixels, one sprite pixel per screen pixel, so the browser never resamples it
+      function blitText(c, x, y) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(c, Math.round(view.x + x * view.k - c.width / 2), Math.round(view.y + y * view.k - c.height / 2));
+        ctx.setTransform(view.k, 0, 0, view.k, view.x, view.y);
+      }
 
       function textSprite(text, size, color) {
         const font = `900 ${size}px Inter, system-ui, sans-serif`;
-        ctx.font = font;
-        const key = `t|${text}|${size}|${color}`;
-        const w = sprites.has(key) ? 0 : ctx.measureText(text).width + 8;
-        return sprite(key, w, size * 1.5, (g, cw, ch) => {
+        const width = () => { ctx.font = font; return ctx.measureText(text).width + 8; };
+        return sprite(`t|${text}|${size}|${color}`, width, size * 1.5, (g, cw, ch) => {
           g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
           g.lineWidth = 3.5; g.strokeStyle = 'rgba(7,4,13,0.92)';
           g.strokeText(text, cw / 2, ch / 2);
@@ -3051,7 +3092,10 @@
         });
       }
 
-      function weaponSprite(style, boss) {
+      // weapons grow and shrink with their fighter. A look only: hits depend on the bubble, never on the weapon
+      const weaponScale = (r) => Math.min(2.2, Math.max(0.6, r / (state.packed ? 42 : 26)));
+      function weaponSprite(style, boss, scale) {
+        const res = Math.ceil(view.k * scale * 4 - 0.05) / 4; // painted big enough to stay sharp
         return sprite(`w|${style}|${boss}`, 44, 44, (g) => {
           const s = state.mobileScale;
           g.translate(22, 22); g.scale(s, s);
@@ -3096,30 +3140,39 @@
             g.fillStyle = '#bae6fd';
             g.beginPath(); g.moveTo(0, -8); g.lineTo(3.5, 2); g.lineTo(0, 6); g.lineTo(-3.5, 2); g.closePath(); g.fill();
           }
-        });
+        }, res);
       }
 
-      function bodySprite(t) {
-        const r = Math.round(t.r);
+      // round photo (or initials) painted for the size on screen. Sizes go in small steps, always rounded up,
+      // and at most 8 resizes are painted per frame; until its turn a fighter keeps the previous size.
+      function bodySprite(t, letters) {
         const rec = t.avatarUrl ? getAvatarRecord(t.avatarUrl) : null;
-        const img = rec && rec.status === 'ok' ? rec.circle : null;
-        const ring = t.isBoss ? '#e879f9'
-          : t.id === state.crownLeaderId ? '#f5c84c' : t.streak >= 3 ? '#f43f5e' : 'rgba(255,255,255,0.55)';
-        const initials = Array.from(t.handle).slice(0, 2).join('').toUpperCase();
-        return sprite(`b|${img ? t.avatarUrl : t.color + initials}|${r}|${ring}`, r * 2 + 6, r * 2 + 6, (g) => {
-          const c = r + 3;
-          g.save(); g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.clip();
-          if (img) g.drawImage(img, 3, 3, r * 2, r * 2);
-          else {
-            g.fillStyle = t.color; g.fillRect(3, 3, r * 2, r * 2);
-            g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-            g.font = `800 ${Math.max(12, Math.round(r * 0.72))}px Inter, system-ui, sans-serif`;
-            g.fillText(initials, c, c + 1);
-          }
-          g.restore();
-          g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2);
-          g.lineWidth = 3; g.strokeStyle = ring; g.stroke();
-        });
+        const img = rec && rec.status === 'ok' ? rec.square : null;
+        const initials = Array.from(t.handle).slice(0, letters).join('').toUpperCase();
+        const base = img ? t.avatarUrl : `${t.color}|${initials}`;
+        const need = t.r * 2 * view.k, step = need < 64 ? 4 : need < 128 ? 8 : 16;
+        const px = Math.ceil(need / step) * step;
+        if (t.skin && t.skinBase === base && (t.skinPx === px || portraitBuilds >= 8)) return t.skin;
+        portraitBuilds++;
+        t.skinBase = base; t.skinPx = px;
+        t.skin = sprite(`b|${base}|${px}`, px, px, (g) => {
+          const c = px / 2;
+          g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.clip();
+          if (img) { g.drawImage(img, 0, 0, px, px); return; }
+          g.fillStyle = t.color; g.fillRect(0, 0, px, px);
+          g.fillStyle = letters === 1 ? 'rgba(255,255,255,0.75)' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.font = `800 ${Math.round(px * (letters === 1 ? 0.47 : 0.36))}px Inter, system-ui, sans-serif`;
+          g.fillText(initials, c, c * (letters === 1 ? 0.95 : 1.03));
+        }, 1);
+        return t.skin;
+      }
+      function drawBody(t, letters) { ctx.drawImage(bodySprite(t, letters), t.x - t.r, t.y - t.r, t.r * 2, t.r * 2); }
+      // raid readout on the boss itself, so it takes no HUD space
+      const raidText = (t) => `${fmtNum(t.score)}/${fmtNum(t.raidMax || t.score)} \u00b7 ${Math.max(0, Math.ceil(bossLeft))}s`;
+      function raidArc(t) {
+        ctx.strokeStyle = '#f0abfc'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(t.x, t.y, t.r - 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, t.score / (t.raidMax || t.score || 1))); ctx.stroke();
+        ctx.lineCap = 'butt';
       }
 
       // glow and sparks that show the weapon level; sparks start at the Battle Axe
@@ -3150,9 +3203,10 @@
         const busy = state.tokens.size > 10 && !t.isBoss;
         // over 10 players: two weapons each, one in crowd mode; top 3 and the Titan show up to four
         const blades = spinning ? Math.min(4, Math.max(base, 3)) : !busy ? base : (state.topIds.has(t.id) || t.id === state.titanId) ? Math.min(base, 4) : state.packed ? 1 : Math.min(base, 2);
-        const orbitR = t.r + (t.tier >= 4 ? 13 : 8) * state.mobileScale;
+        const size = weaponScale(t.r);
+        const orbitR = t.r + (t.tier >= 4 ? 13 : 8) * state.mobileScale * size;
         // !blade, !katana and !scythe pick a look only until the axe is earned
-        const img = weaponSprite((t.tier < 4 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss);
+        const img = weaponSprite((t.tier < 4 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss, size);
         if (spinning) {
           ring(t.x, t.y, orbitR, '#38bdf8', 10, 0.3);
           ring(t.x, t.y, orbitR, '#e0f2fe', 3, 0.8);
@@ -3162,7 +3216,7 @@
           ctx.save();
           ctx.translate(t.x + Math.cos(ang) * orbitR, t.y + Math.sin(ang) * orbitR);
           ctx.rotate(ang + Math.PI * 0.5);
-          if (state.packed && !t.isBoss) ctx.scale(0.7, 0.7);
+          ctx.scale(size, size);
           blit(img, 0, 0);
           ctx.restore();
         }
@@ -3177,44 +3231,43 @@
 
       function drawPacked(t) {
         const r = t.r;
-        const rec = t.avatarUrl ? getAvatarRecord(t.avatarUrl) : null;
-        let img = rec && rec.status === 'ok' ? rec.circle : null;
-        if (!img) {
-          const initial = Array.from(t.handle)[0].toUpperCase();
-          img = sprite(`p|${t.color}|${initial}`, 64, 64, (g) => {
-            g.fillStyle = t.color; g.beginPath(); g.arc(32, 32, 32, 0, Math.PI * 2); g.fill();
-            g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = '800 30px Inter, system-ui, sans-serif';
-            g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(initial, 32, 30);
-          });
-        }
-        ctx.drawImage(img, t.x - r, t.y - r, r * 2, r * 2);
+        drawBody(t, 1);
         const top = state.topIds.has(t.id), titan = t.id === state.titanId;
         const color = t.isBoss ? '#e879f9' : titan || top ? '#f5c84c'
           : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : WEAPONS[t.tier || 0][4] || 'rgba(255,255,255,0.4)'; // the ring is the aura in a crowd
         ring(t.x, t.y, r, color, titan || top || t.isBoss || t.tier > 0 ? 3 : 1.5, 1);
         if (top || titan || t.isBoss || t.tier > 0 || spins.has(t.id)) drawOrbitWeapons(t);
+        if (t.isBoss) raidArc(t);
+      }
+      // crowd numbers and names go on after every fighter, so big weapons never cover them
+      function drawPackedText(t) {
+        const r = t.r, top = state.topIds.has(t.id), titan = t.id === state.titanId;
         if (r >= 8) {
           const size = Math.round(Math.min(20, Math.max(9, r * 0.5)));
-          blit(textSprite(fmtNum(t.score), size, '#ffffff'), t.x, t.y + r * 0.5);
-          if (top || titan) blit(textSprite(Array.from(t.handle).slice(0, 8).join(''), 13, '#fde68a'), t.x, t.y - r * 0.35);
+          blitText(textSprite(t.isBoss ? raidText(t) : fmtNum(t.score), t.isBoss ? 14 : size, '#ffffff'), t.x, t.y + r * 0.5);
+          if (top || titan) blitText(textSprite(Array.from(t.handle).slice(0, 8).join(''), 13, '#fde68a'), t.x, t.y - r * 0.35);
         }
-        if (t.isBoss) blit(textSprite(t.handle, 17, '#f5d0fe'), t.x, t.y - r * 0.55);
-        if (titan) blit(textSprite('👑', 20, '#fde68a'), t.x, t.y - r - 4);
+        if (t.isBoss) blitText(textSprite(t.handle, 17, '#f5d0fe'), t.x, t.y - r * 0.55);
+        if (titan) blitText(textSprite('👑', 20, '#fde68a'), t.x, t.y - r - 4);
         if (t.findPulse > 0) ring(t.x, t.y, r + 8, '#38bdf8', 4, t.findPulse);
       }
 
       function renderArena() {
-        ctx.clearRect(0, 0, state.width, state.height);
-        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; // a canvas resize resets these
+        portraitBuilds = 0;
+        let ox = 0, oy = arenaTop();
         if (state.shakeTime > 0) {
-          ctx.translate((Math.random() - 0.5) * state.shakeMag, (Math.random() - 0.5) * state.shakeMag);
+          ox += (Math.random() - 0.5) * state.shakeMag; oy += (Math.random() - 0.5) * state.shakeMag;
         }
         if (state.quakeT > 0) {
           const m = 12 * Math.min(1, state.quakeT), q = state.quakeT * 50;
-          ctx.translate(Math.sin(q) * m, Math.cos(q * 1.3) * m);
+          ox += Math.sin(q) * m; oy += Math.cos(q * 1.3) * m;
         }
-        ctx.translate(0, arenaTop());
-        ctx.scale(state.zoom, state.zoom);
+        if (Math.abs(state.zoom - 1) < 0.002) state.zoom = 1;
+        view.k = state.dpr * state.zoom; view.x = ox * state.dpr; view.y = oy * state.dpr;
+        ctx.setTransform(view.k, 0, 0, view.k, view.x, view.y);
         for (const sw of state.shockwaves) ring(sw.x, sw.y, sw.r, sw.color, 3.5, sw.life / sw.maxLife);
 
         const s = state.mobileScale;
@@ -3237,8 +3290,10 @@
           if (t.slowT > 0) ring(t.x, t.y, t.r + 3, '#a5f3fc', 5, 0.9);
           if (t.findPulse > 0) ring(t.x, t.y, t.r + 12 + Math.sin(performance.now() * 0.015) * 4, '#38bdf8', 3, t.findPulse);
           if (t.shield > 0) ring(t.x, t.y, t.r + 8, '#7dd3fc', 4, 0.7);
-          blit(bodySprite(t), t.x, t.y);
-          if (t.id === state.titanId) blit(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
+          drawBody(t, 2);
+          ring(t.x, t.y, t.r, t.isBoss ? '#e879f9' : t.id === state.crownLeaderId ? '#f5c84c' : t.streak >= 3 ? '#f43f5e' : 'rgba(255,255,255,0.55)', 3, 1);
+          if (t.isBoss) raidArc(t);
+          if (t.id === state.titanId) blitText(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
           const y = t.y + t.r + 4 + nameFont / 2;
           const label = textSprite(Array.from(t.handle).slice(0, t.isBoss ? 18 : state.tokens.size > 30 ? 8 : 10).join(''), nameFont, t.isBoss ? '#f5d0fe' : '#ffffff');
           t.labelHalf = label.w / 2;
@@ -3246,12 +3301,13 @@
             ctx.fillStyle = 'rgba(7,4,13,0.72)';
             ctx.fillRect(t.x - label.w / 2, y - nameFont * 0.7, label.w, nameFont * 2.4);
           }
-          blit(label, t.x, y);
-          blit(textSprite(fmtNum(t.score), nameFont, t.score <= 30 ? '#fda4af' : '#fde68a'), t.x, y + nameFont + 1);
+          blitText(label, t.x, y);
+          blitText(textSprite(t.isBoss ? raidText(t) : fmtNum(t.score), nameFont, t.score <= 30 ? '#fda4af' : '#fde68a'), t.x, y + nameFont + 1);
         };
         const giants = [];
         for (const t of tokens) if (grows.has(t.id)) giants.push(t); else drawFighter(t);
         for (const t of giants) { const r = t.r; t.r = r * giantScale(t); drawFighter(t); t.r = r; }
+        if (state.packed) for (const t of tokens) { const r = t.r; t.r = r * giantScale(t); drawPackedText(t); t.r = r; }
 
         for (const z of state.bolts) {
           ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4;
@@ -3266,10 +3322,9 @@
         for (const ft of state.floatingTexts) {
           ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
           const txt = textSprite(ft.text, Math.round(ft.size * s), ft.color);
-          blit(txt, Math.min(state.worldW - txt.w / 2 - 4, Math.max(txt.w / 2 + 4, ft.x)), ft.y);
+          blitText(txt, Math.min(state.worldW - txt.w / 2 - 4, Math.max(txt.w / 2 + 4, ft.x)), ft.y);
         }
         ctx.globalAlpha = 1;
-        ctx.restore();
       }
 
       const els = {};
@@ -3455,6 +3510,7 @@
         add('Host: skip', () => hostCommand('skip'));
         add('Host: pause', () => hostCommand('pause'));
         add('Host: next round', () => hostCommand('next'));
+        add('Boss raid now', () => { spawnBoss(); const b = state.tokens.get('shadow_boss'), s = raidScale(); if (b) showToast(`${s.players} fighters, average ${fmtNum(s.avgHp)} HP: boss ${fmtNum(b.raidMax)} HP`); });
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
       }
 
@@ -3486,26 +3542,59 @@
         return ok;
       }
 
+      // ---- picture quality. Up to 3x with 60 fighters or fewer, 2x (1080x1920) above that.
+      // If frames drop under 45 per second it steps down; if that doesn't help (say, a source
+      // locked to 30 fps), the sharp picture comes back and stays.
+      const LITE = URL_PARAMS.has('lite');
+      const QUALITY = [3, 1.5, 1];
+      const quality = { level: 0, crowd: false, t: 0, n: 0, slow: 0, before: 0, locked: false, good: 0 };
+      function qualityCap() { return LITE ? 1 : Math.min(quality.crowd ? 2 : 3, QUALITY[quality.level]); }
+      function watchQuality(elapsed) {
+        const q = quality, n = Math.min(state.tokens.size, MAX_ON_SCREEN);
+        const crowd = n > 60 || (q.crowd && n > 50);
+        if (crowd !== q.crowd) { q.crowd = crowd; resizeCanvas(); }
+        if (LITE || q.locked || document.hidden || elapsed > 0.25) return;
+        q.t += elapsed; q.n++;
+        if (q.t < 3) return;
+        const fps = q.n / q.t; q.t = 0; q.n = 0;
+        if (q.before) { // did the last step down help?
+          const helped = fps > q.before * 1.15;
+          q.before = 0;
+          if (!helped) { q.level--; q.locked = true; resizeCanvas(); return; }
+        }
+        q.slow = fps < 45 ? q.slow + 1 : 0;
+        q.good = fps > 57 ? q.good + 1 : 0;
+        const from = canvas.width;
+        if (q.slow >= 2 && q.level < QUALITY.length - 1) {
+          q.level++; q.slow = 0; resizeCanvas();
+          if (canvas.width !== from) q.before = fps; // no change on screens that were already small
+        } else if (q.good >= 40 && q.level > 0) { q.level--; q.good = 0; resizeCanvas(); } // 2 smooth minutes: try sharper again
+      }
+
       function resizeCanvas() {
         const vw = window.innerWidth || 540;
         const vh = window.innerHeight || 960;
         // 16:9 up to 21:9 phones fill the screen; wider screens get side bars
         const height = 960; // locked 9:16
-        const fit = Math.min(vw / 540, vh / height);
+        const dp = window.devicePixelRatio || 1;
+        const fit = Math.max(1, Math.floor(540 * dp * Math.min(vw / 540, vh / height))) / (540 * dp); // whole screen pixels
         const frame = document.getElementById('arenaFrame');
         frame.style.height = `${height}px`;
-        frame.style.transform = `scale(${fit})`;
         state.width = 540;
         state.height = height;
         state.mobileScale = 1.25;
-        // draw at the size actually shown (720x1280 link = 720x1280 canvas); &lite=1 draws 540x960
-        state.dpr = URL_PARAMS.has('lite') ? 1 : Math.min(2, Math.max(1, fit * (window.devicePixelRatio || 1)));
-        const cw = Math.round(state.width * state.dpr);
-        const ch = Math.round(state.height * state.dpr);
+        // draw exactly as many pixels as are shown (1080x1920 link = 1080x1920 canvas); &lite=1 draws 540x960
+        const shown = fit * dp;
+        const cw = Math.round(540 * Math.min(qualityCap(), Math.max(0.5, shown)));
+        const ch = Math.round(cw * 16 / 9);
+        state.dpr = cw / 540;
+        // put the frame on a whole screen pixel, or the browser blurs the finished picture
+        const off = (v) => (Math.round(v * dp) - v * dp) / dp;
+        frame.style.transform = `translate(${off((vw - 540 * fit) / 2)}px, ${off((vh - height * fit) / 2)}px) scale(${fit})`;
         if (canvas.width !== cw || canvas.height !== ch) {
-          canvas.width = cw; canvas.height = ch; sprites.clear();
+          canvas.width = cw; canvas.height = ch;
+          renderArena(); // resizing empties the canvas; refill it in the same frame
         }
-        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
         for (const t of state.tokens.values()) t.r = computeRadius(t.score, t.isBoss);
       }
 
@@ -3688,11 +3777,12 @@
         }
 
         state.uptime += elapsed;
+        watchQuality(elapsed);
         setText('timerDisplay', fmtClock(ENDLESS ? state.uptime : state.timeLeft));
         if (fpsBox) {
           frames++; worst = Math.max(worst, elapsed);
           if (now - fpsAt >= 1000) {
-            fpsBox.textContent = `${Math.round(frames * 1000 / (now - fpsAt))} fps, worst ${Math.round(worst * 1000)} ms`;
+            fpsBox.textContent = `${Math.round(frames * 1000 / (now - fpsAt))} fps, worst ${Math.round(worst * 1000)} ms, ${canvas.width}x${canvas.height}, sprites ${Math.round(spritePixels * 4 / 1e6)} MB`;
             frames = 0; worst = 0; fpsAt = now;
           }
         }
