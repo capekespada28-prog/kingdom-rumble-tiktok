@@ -1647,7 +1647,10 @@
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
-      const VERSION = 'v1.1';
+      const VERSION = 'v1.2';
+      // boss raid event: tune here
+      const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
+        maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
       const IS_TEST = /test\.html$/i.test(window.location.pathname);
       const SUFFIX = IS_TEST ? '_test' : ''; // tester never touches live saves
       const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
@@ -1982,7 +1985,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|SHOWDOWN/.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|SHOWDOWN/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2003,7 +2006,7 @@
           const before = Math.floor(store.likes / LIKE_GOAL);
           store.likes += Math.max(1, Number(ev.count) || 5);
           if (Math.floor(store.likes / LIKE_GOAL) > before && !state.tokens.has('shadow_boss')) {
-            spawnBoss(); announce('Like goal reached: boss raid!');
+            queueBoss();
           }
         }
         if (type !== 'join' && t.bench && !t.boosted) { t.boosted = true; t.queuedAt -= 60000; }
@@ -2142,6 +2145,7 @@
         const players = new Map();
         for (const t of state.tokens.values()) if (!t.isBot && !t.isBoss) players.set(t.id, t);
         const early = new Map(state.early);
+        resetBoss();
         state.tokens.clear();
         state.waiting = 0;
         state.particles = []; state.floatingTexts = []; state.shockwaves = []; state.koFeed = [];
@@ -2271,7 +2275,7 @@
         savePersistentStats();
 
         const stolenKillPts = victim.kos || 0;
-        const bounty = Math.round(stolenKillPts * 25 + (victim.isBoss ? 1500 : 120));
+        const bounty = victim.isBoss ? 0 : Math.round(stolenKillPts * 25 + 120);
 
         if (killer) {
           killer.kos += 1 + stolenKillPts;
@@ -2300,6 +2304,7 @@
 
         sfxKO();
 
+        if (victim.isBoss) rewardRaid(killer);
         if (victim.isBoss || state.combat.eliminateMode) {
           state.tokens.delete(victim.id);
         } else {
@@ -2341,6 +2346,12 @@
         const dmg = Math.max(4, Math.round((impact * 0.08 + 6) * mult));
         const steal = Math.round(dmg * (state.combat.stealPct / 100));
 
+        if (a.isBoss || b.isBoss) {
+          const boss = a.isBoss ? a : b, player = a.isBoss ? b : a;
+          bossClash(boss, player, dmg);
+          weaponHit(player, boss);
+          return;
+        }
         const at = a.id === state.titanId, bt = b.id === state.titanId;
         if ((at || bt) && Math.random() < 0.6) {
           const titan = at ? a : b, foe = at ? b : a;
@@ -2515,11 +2526,63 @@
         }
       }
 
+      let bossPending = false, bossWarn = 0, bossLeft = 0;
+      const bossHitters = new Set();
+      function queueBoss() { if (!state.tokens.has('shadow_boss')) bossPending = true; }
+      function resetBoss() { bossPending = false; bossWarn = 0; bossLeft = 0; bossHitters.clear(); }
+
       function spawnBoss() {
-        const b = upsertToken({ userId: 'shadow_boss', handle: 'SHADOW BOSS', deltaScore: 4500, isBoss: true });
+        if (state.tokens.has('shadow_boss') || state.phase !== 'PLAY') return;
+        resetBoss();
+        const players = Array.from(state.tokens.values()).filter((t) => !t.isBot).length;
+        const hp = Math.min(BOSS.maxHp, Math.max(BOSS.minHp, players * BOSS.hpPerPlayer));
+        const b = upsertToken({ userId: 'shadow_boss', handle: 'SHADOW BOSS', isBoss: true });
+        b.score = hp; b.shield = 0; b.r = computeRadius(hp, true);
+        bossLeft = BOSS.seconds;
         addShockwave(b.x, b.y, 190, '#e879f9');
-        spawnFloatingText(b.x, b.y - b.r - 20, 'RAID BOSS!', '#f0abfc', 16);
+        announce(`Boss raid! Hit it, win +${BOSS.reward} HP`);
         sfxTierUp();
+      }
+
+      function manageBoss(elapsed) {
+        const boss = state.tokens.get('shadow_boss');
+        if (boss) {
+          bossLeft -= elapsed;
+          if (bossLeft <= 0) { state.tokens.delete('shadow_boss'); resetBoss(); announce('Boss raid over: it escaped!'); }
+          return;
+        }
+        if (bossWarn > 0) {
+          bossWarn -= elapsed;
+          if (bossWarn <= 0) spawnBoss();
+        } else if (bossPending && state.roundDuration - state.timeLeft >= BOSS.notBeforeSec && state.timeLeft > BOSS.notInLastSec) {
+          bossPending = false;
+          bossWarn = BOSS.warnSec;
+          announce('Boss raid incoming! Get ready');
+        }
+      }
+
+      // players always damage the boss; the boss can hurt but never KO, and never gains HP
+      function bossClash(boss, player, dmg) {
+        if (!player.isBot) bossHitters.add(player.id);
+        boss.score = Math.max(0, boss.score - dmg * 2);
+        player.score = Math.max(1, player.score - Math.min(BOSS.maxHit, dmg));
+        boss.r = computeRadius(boss.score, true);
+        player.r = computeRadius(player.score, false);
+        boss.hitFlash = player.hitFlash = 0.14;
+        spawnFloatingText(boss.x, boss.y - boss.r - 10, `-${dmg * 2}`, '#f0abfc', 12);
+        sfxHit(true);
+        if (boss.score <= 0) handleKnockout(player, boss);
+      }
+
+      function rewardRaid(killer) {
+        for (const id of bossHitters) {
+          const t = state.tokens.get(id);
+          if (!t) continue;
+          t.score += BOSS.reward + (killer && killer.id === id ? BOSS.finalBlow : 0);
+          t.r = computeRadius(t.score, false);
+        }
+        announce(`Boss raid won! ${bossHitters.size} get +${BOSS.reward} HP`);
+        resetBoss();
       }
 
       function triggerChance(sec = 12) {
@@ -2530,6 +2593,7 @@
 
       function resetRound() {
         state.tokens.clear();
+        resetBoss();
         clearRoundState();
         state.held.length = 0;
         store = { fighters: {}, gifters: {}, likes: 0 };
@@ -2735,7 +2799,7 @@
                   a.x -= px * push * share * 2; a.y -= py * push * share * 2;
                   b.x += px * push * (1 - share) * 2; b.y += py * push * (1 - share) * 2;
                   const now = performance.now();
-                  if (!(a.shield > 0) && !(b.shield > 0) && now - (a.hitAt || 0) > 900 && now - (b.hitAt || 0) > 900) {
+                  if (!(a.shield > 0) && !(b.shield > 0) && (a.isBoss || now - (a.hitAt || 0) > 900) && (b.isBoss || now - (b.hitAt || 0) > 900)) {
                     a.hitAt = b.hitAt = now;
                     applyCombatClash(a, b, 170);
                   }
@@ -3391,6 +3455,7 @@
 
         drainSpawnQueue();
         manageBots(elapsed);
+        manageBoss(elapsed);
         pickFighters(now);
         stepPhysics(dt);
         renderArena();
