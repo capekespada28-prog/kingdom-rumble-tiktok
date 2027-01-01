@@ -60,10 +60,10 @@
     }
 
     .glass-pill {
-      background: rgba(15, 7, 28, 0.72);
+      background: rgba(15, 7, 28, 0.78);
       backdrop-filter: blur(10px);
-      border: 1px solid rgba(245, 200, 76, 0.32);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(245, 200, 76, 0.35);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
     }
 
     .chance-banner {
@@ -90,7 +90,6 @@
       transition: opacity 0.2s ease, transform 0.2s ease;
     }
 
-    /* Hide unusable scrollbars cleanly on stream */
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
@@ -100,28 +99,25 @@
     <div id="arenaFrame" class="arena-frame">
       <canvas id="rumbleCanvas"></canvas>
 
-      <!-- Top HUD Overlay -->
-      <header class="hud-chrome absolute top-0 inset-x-0 z-20 p-3 flex flex-col gap-2 pointer-events-none">
+      <!-- Top HUD Overlay (safe-zone padded for mobile LIVE chrome) -->
+      <header class="hud-chrome absolute top-0 inset-x-0 z-20 pt-4 px-3 pb-2 flex flex-col gap-2 pointer-events-none">
         <div class="flex items-center justify-between gap-2">
-          <!-- Kingdom Brand Badge -->
-          <div class="glass-pill rounded-full px-3 py-1.5 flex items-center gap-2 pointer-events-auto">
+          <div class="glass-pill rounded-full px-3.5 py-1.5 flex items-center gap-2 pointer-events-auto">
             <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]"></span>
-            <span class="text-xs font-extrabold tracking-widest uppercase text-amber-200">Kingdom</span>
-            <span id="participantCount" class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-purple-900/80 text-purple-100 border border-purple-400/30">0</span>
+            <span class="text-[13px] font-extrabold tracking-widest uppercase text-amber-200">Kingdom</span>
+            <span id="participantCount" class="text-xs font-bold px-2 py-0.5 rounded-full bg-purple-900/80 text-purple-100 border border-purple-400/30">0</span>
           </div>
 
-          <!-- Round Countdown Timer -->
           <button id="timerToggleBtn" type="button" title="Click to pause/resume timer" class="glass-pill rounded-full px-3.5 py-1.5 flex items-center gap-1.5 pointer-events-auto hover:border-amber-300 transition">
-            <span class="text-[10px] uppercase tracking-wider text-amber-300/80 font-bold">Round</span>
-            <span id="timerDisplay" class="text-sm font-black tabular-nums text-white">13:50</span>
+            <span class="text-[11px] uppercase tracking-wider text-amber-300/85 font-bold">Round</span>
+            <span id="timerDisplay" class="text-[15px] font-black tabular-nums text-white">13:50</span>
           </button>
 
-          <!-- Test-Mode Controls (Hidden automatically in ?mode=live) -->
           <div id="hudControlsGroup" class="flex items-center gap-1.5 pointer-events-auto">
-            <button id="chanceBtn" type="button" class="rounded-full px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wide bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 shadow-lg hover:brightness-110 active:scale-95 transition">
+            <button id="chanceBtn" type="button" class="rounded-full px-3 py-1.5 text-xs font-extrabold uppercase tracking-wide bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 shadow-lg hover:brightness-110 active:scale-95 transition">
               Chance
             </button>
-            <button id="bridgeToggleBtn" type="button" class="glass-pill rounded-full px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:border-amber-300 active:scale-95 transition">
+            <button id="bridgeToggleBtn" type="button" class="glass-pill rounded-full px-3 py-1.5 text-xs font-bold text-amber-200 hover:border-amber-300 active:scale-95 transition">
               Bridge
             </button>
             <button id="hideHudBtn" type="button" title="Hide HUD (Hotkey: H)" class="glass-pill rounded-full w-8 h-8 flex items-center justify-center text-xs font-bold text-purple-200 hover:border-amber-300 active:scale-95 transition">
@@ -130,43 +126,38 @@
           </div>
         </div>
 
-        <!-- Top Leaders Strip (no scrollbar) -->
         <div id="leaderChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
-
-        <!-- Live KO Feed -->
         <div id="koFeed" class="flex flex-col gap-1 items-start max-w-full"></div>
 
-        <!-- Catch a CHANCE Banner -->
         <div id="chanceBanner" class="hidden chance-banner rounded-xl px-3 py-1.5 text-center">
-          <div class="text-xs font-black tracking-wider uppercase text-white drop-shadow">
+          <div class="text-xs sm:text-sm font-black tracking-wider uppercase text-white drop-shadow">
             Catch a CHANCE! <span id="chanceCountdown" class="tabular-nums text-amber-100">12s</span> — 2x Shockwave, Damage &amp; Bounty
           </div>
         </div>
       </header>
 
-      <!-- Toast -->
-      <div id="toastMsg" class="hud-chrome hidden absolute bottom-24 left-1/2 -translate-x-1/2 z-30 glass-pill rounded-full px-4 py-1.5 text-xs font-semibold text-amber-100 whitespace-nowrap pointer-events-none"></div>
+      <div id="toastMsg" class="hud-chrome hidden absolute bottom-28 left-1/2 -translate-x-1/2 z-30 glass-pill rounded-full px-4 py-1.5 text-xs font-semibold text-amber-100 whitespace-nowrap pointer-events-none"></div>
 
-      <!-- Compact On-Screen Viewer Guide -->
-      <div id="viewerGuide" class="hud-chrome absolute bottom-2.5 inset-x-2.5 z-20 glass-pill rounded-xl px-2.5 py-2 pointer-events-none">
-        <div class="flex items-center justify-between gap-2 text-[9.5px] font-bold text-purple-100 border-b border-amber-400/20 pb-1 mb-1">
+      <!-- On-Screen Viewer Guide (sized for phone legibility) -->
+      <div id="viewerGuide" class="hud-chrome absolute bottom-4 inset-x-2.5 z-20 glass-pill rounded-xl px-2.5 py-2 pointer-events-none">
+        <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-purple-100 border-b border-amber-400/20 pb-1 mb-1.5">
           <span><span class="text-amber-300">JOIN:</span> Comment / Like / Follow</span>
-          <span class="text-amber-200/90">Tap ❤️ to Power Up &amp; Clash!</span>
+          <span class="text-amber-200/95">Tap ❤️ to Power Up!</span>
         </div>
-        <div class="grid grid-cols-4 gap-1.5 text-center text-[9px] leading-tight">
-          <div class="rounded-lg bg-black/45 border border-cyan-400/30 px-1 py-1">
+        <div class="grid grid-cols-4 gap-1.5 text-center text-[10px] leading-tight">
+          <div class="rounded-lg bg-black/50 border border-cyan-400/30 px-1 py-1">
             <div class="font-extrabold text-cyan-200">🌹 Rose (1)</div>
             <div class="text-slate-200">+Speed &amp; Blade</div>
           </div>
-          <div class="rounded-lg bg-black/45 border border-amber-400/35 px-1 py-1">
+          <div class="rounded-lg bg-black/50 border border-amber-400/35 px-1 py-1">
             <div class="font-extrabold text-amber-200">🍩 Doughnut (30)</div>
             <div class="text-slate-200">Shockwave Push</div>
           </div>
-          <div class="rounded-lg bg-black/45 border border-purple-400/40 px-1 py-1">
+          <div class="rounded-lg bg-black/50 border border-purple-400/40 px-1 py-1">
             <div class="font-extrabold text-purple-200">👑 Crown (99)</div>
             <div class="text-slate-200">2x Power &amp; Aura</div>
           </div>
-          <div class="rounded-lg bg-black/45 border border-rose-400/45 px-1 py-1">
+          <div class="rounded-lg bg-black/50 border border-rose-400/45 px-1 py-1">
             <div class="font-extrabold text-rose-200">🥊 Gloves (299)</div>
             <div class="text-slate-200">TITAN 6-Sword!</div>
           </div>
@@ -178,16 +169,15 @@
         <div class="text-xs font-extrabold uppercase tracking-[0.25em] text-amber-300 mb-1">Round Complete</div>
         <h2 class="text-2xl font-black text-white mb-4">Kingdom Champions</h2>
         <div id="podiumList" class="w-full max-w-xs flex flex-col gap-2.5 mb-5"></div>
-        <div class="text-[11px] font-bold text-purple-200">Next round starting in <span id="podiumCountdown" class="text-amber-300 tabular-nums">6</span>s...</div>
+        <div class="text-xs font-bold text-purple-200">Next round starting in <span id="podiumCountdown" class="text-amber-300 tabular-nums">6</span>s...</div>
       </div>
 
-      <!-- Restore HUD button (H hotkey) -->
-      <button id="restoreHudBtn" type="button" class="hidden fixed top-3 right-3 z-40 rounded-full px-3 py-1.5 text-[11px] font-bold bg-black/70 text-amber-200 border border-amber-400/40 hover:bg-black/90">
+      <button id="restoreHudBtn" type="button" class="hidden fixed top-3 right-3 z-40 rounded-full px-3 py-1.5 text-xs font-bold bg-black/75 text-amber-200 border border-amber-400/40 hover:bg-black/90">
         Show HUD (H)
       </button>
 
       <!-- Bridge & Simulation Drawer (Test Mode) -->
-      <aside id="bridgePanel" class="hud-chrome hidden absolute inset-x-2.5 bottom-2.5 top-24 z-30 glass-pill rounded-2xl p-3 flex flex-col gap-2.5 overflow-hidden">
+      <aside id="bridgePanel" class="hud-chrome hidden absolute inset-x-2.5 bottom-2.5 top-28 z-30 glass-pill rounded-2xl p-3 flex flex-col gap-2.5 overflow-hidden">
         <div class="flex items-center justify-between border-b border-amber-400/20 pb-2">
           <div>
             <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-300">TikFinity &amp; Combat Bridge</h2>
@@ -197,40 +187,22 @@
         </div>
 
         <div class="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-3 pr-0.5">
-          <!-- Combat & Audio -->
           <section class="bg-black/35 rounded-xl p-2.5 border border-purple-400/20 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-bold uppercase tracking-wider text-amber-200">Combat &amp; KO Tuning</span>
-              <button id="koModeBtn" type="button" class="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold bg-purple-700/80 border border-amber-300/30 text-amber-100">
-                KO: Respawn
-              </button>
+              <button id="koModeBtn" type="button" class="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold bg-purple-700/80 border border-amber-300/30 text-amber-100">KO: Respawn</button>
             </div>
             <div class="grid grid-cols-3 gap-2 text-[10px] text-purple-100">
-              <label class="flex flex-col gap-1">
-                <span>Dmg Mult</span>
-                <input id="dmgMultInput" type="number" step="0.1" min="0.1" max="5" value="1.0" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" />
-              </label>
-              <label class="flex flex-col gap-1">
-                <span>Steal %</span>
-                <input id="stealPctInput" type="number" step="5" min="0" max="100" value="40" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" />
-              </label>
-              <label class="flex flex-col gap-1">
-                <span>Hit CD (s)</span>
-                <input id="hitCdInput" type="number" step="0.05" min="0.05" max="2" value="0.35" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" />
-              </label>
+              <label class="flex flex-col gap-1"><span>Dmg Mult</span><input id="dmgMultInput" type="number" step="0.1" min="0.1" max="5" value="1.0" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" /></label>
+              <label class="flex flex-col gap-1"><span>Steal %</span><input id="stealPctInput" type="number" step="5" min="0" max="100" value="40" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" /></label>
+              <label class="flex flex-col gap-1"><span>Hit CD (s)</span><input id="hitCdInput" type="number" step="0.05" min="0.05" max="2" value="0.35" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" /></label>
             </div>
             <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
-              <button id="muteSfxBtn" type="button" class="rounded-full px-2.5 py-1 text-[10px] font-extrabold bg-emerald-700/80 border border-emerald-400/30 text-emerald-100">
-                SFX: ON
-              </button>
-              <label class="flex items-center gap-1.5 flex-1 text-[10px] text-purple-200">
-                <span>Vol</span>
-                <input id="sfxVolInput" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full accent-amber-400" />
-              </label>
+              <button id="muteSfxBtn" type="button" class="rounded-full px-2.5 py-1 text-[10px] font-extrabold bg-emerald-700/80 border border-emerald-400/30 text-emerald-100">SFX: ON</button>
+              <label class="flex items-center gap-1.5 flex-1 text-[10px] text-purple-200"><span>Vol</span><input id="sfxVolInput" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full accent-amber-400" /></label>
             </div>
           </section>
 
-          <!-- Simulation Controls -->
           <section class="bg-black/35 rounded-xl p-2.5 border border-purple-400/20">
             <div class="text-[10px] font-bold uppercase tracking-wider text-purple-200 mb-2">Simulation Controls</div>
             <div class="grid grid-cols-2 gap-1.5">
@@ -250,7 +222,6 @@
             </div>
           </section>
 
-          <!-- WebSocket Listener -->
           <section class="bg-black/35 rounded-xl p-2.5 border border-purple-400/20 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-bold uppercase tracking-wider text-purple-200">WS / HTTP Event Listener</span>
@@ -263,7 +234,6 @@
             </div>
           </section>
 
-          <!-- JSON Injector -->
           <section class="bg-black/35 rounded-xl p-2.5 border border-purple-400/20 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-bold uppercase tracking-wider text-purple-200">Test JSON Payload</span>
@@ -275,12 +245,9 @@
               </div>
             </div>
             <textarea id="jsonPayloadInput" rows="3" class="w-full rounded-lg bg-black/60 border border-white/15 p-2 text-[11px] font-mono text-amber-100"></textarea>
-            <button id="injectJsonBtn" type="button" class="w-full rounded-lg py-1.5 text-[11px] font-extrabold uppercase tracking-wide bg-gradient-to-r from-purple-600 to-amber-500 text-white hover:brightness-110">
-              Inject Event
-            </button>
+            <button id="injectJsonBtn" type="button" class="w-full rounded-lg py-1.5 text-[11px] font-extrabold uppercase tracking-wide bg-gradient-to-r from-purple-600 to-amber-500 text-white hover:brightness-110">Inject Event</button>
           </section>
 
-          <!-- Persistent Stats Footer -->
           <section class="bg-black/35 rounded-xl p-2.5 border border-purple-400/20 flex items-center justify-between text-[10px] text-purple-200">
             <div>
               <div>Rounds: <strong id="statRounds" class="text-amber-300">0</strong> · KOs: <strong id="statKos" class="text-rose-300">0</strong></div>
@@ -302,18 +269,15 @@
     (() => {
       'use strict';
 
-      // =========================================================================
-      // 1. CONFIG & STATE
-      // =========================================================================
       const URL_PARAMS = new URLSearchParams(window.location.search);
       const IS_LIVE_MODE = URL_PARAMS.get('mode') === 'live';
       const LIVE_WS_URL = URL_PARAMS.get('ws') || 'ws://127.0.0.1:21213';
       const STORAGE_KEY = 'kingdom_rumble_state_v2';
 
-      const MIN_RADIUS = 13;
-      const MAX_RADIUS = 44;
+      const MIN_RADIUS = 17;
+      const MAX_RADIUS = 52;
       const MAX_TOKENS = 260;
-      const CELL_SIZE = 72;
+      const CELL_SIZE = 86;
 
       const PALETTE = [
         '#9333ea', '#7e22ce', '#f59e0b', '#e11d48',
@@ -333,6 +297,7 @@
       const state = {
         width: 540,
         height: 960,
+        mobileScale: 1.22,
         dpr: 1,
         tokens: new Map(),
         avatars: new Map(),
@@ -365,9 +330,6 @@
         httpUrl: ''
       };
 
-      // =========================================================================
-      // 2. WEB AUDIO SFX (Synthesized, Cooldown-Safe)
-      // =========================================================================
       let audioCtx = null;
       function getAudioCtx() {
         if (!state.audio.enabled) return null;
@@ -422,18 +384,12 @@
         setTimeout(() => playTone(495, 990, 0.26, 'sine', 0.22), 110);
       }
 
-      function sfxHeartbeat() {
-        playTone(92, 42, 0.18, 'sine', 0.28);
-      }
-
+      function sfxHeartbeat() { playTone(92, 42, 0.18, 'sine', 0.28); }
       function sfxChance() {
         playTone(440, 880, 0.22, 'triangle', 0.2);
         setTimeout(() => playTone(660, 1320, 0.28, 'triangle', 0.2), 140);
       }
 
-      // =========================================================================
-      // 3. HELPERS & PERSISTENCE
-      // =========================================================================
       function sanitizeHandle(name) {
         return String(name || 'viewer').replace(/[^\w.\- ]/g, '').trim().slice(0, 18) || 'viewer';
       }
@@ -462,9 +418,10 @@
       }
 
       function computeRadius(score, isBoss = false) {
-        if (isBoss) return MAX_RADIUS + 4;
-        const scaled = MIN_RADIUS + Math.sqrt(Math.max(0, score)) * 0.28;
-        return Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, scaled));
+        const scale = state.mobileScale || 1;
+        if (isBoss) return (MAX_RADIUS + 4) * scale;
+        const scaled = MIN_RADIUS + Math.sqrt(Math.max(0, score)) * 0.34;
+        return Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, scaled)) * scale;
       }
 
       function getSizeTier(score) {
@@ -479,9 +436,9 @@
         if (newTier > (token.tier || 0)) {
           token.tier = newTier;
           const label = newTier === 3 ? 'TITAN!' : newTier === 2 ? 'WARLORD!' : 'GIANT!';
-          spawnFloatingText(token.x, token.y - token.r - 12, label, '#fde68a', 14);
+          spawnFloatingText(token.x, token.y - token.r - 16, label, '#fde68a', 16);
           sfxTierUp();
-          addShockwave(token.x, token.y, token.r + 75, '#f5c84c');
+          addShockwave(token.x, token.y, token.r + 85, '#f5c84c');
         }
       }
 
@@ -500,9 +457,9 @@
         return rec;
       }
 
-      function spawnFloatingText(x, y, text, color = '#fde68a', size = 11) {
+      function spawnFloatingText(x, y, text, color = '#fde68a', size = 13) {
         if (state.floatingTexts.length > 70) state.floatingTexts.shift();
-        state.floatingTexts.push({ x, y, text, color, size, vy: -38, life: 0.9, maxLife: 0.9 });
+        state.floatingTexts.push({ x, y, text, color, size, vy: -40, life: 0.9, maxLife: 0.9 });
       }
 
       function addShockwave(x, y, maxR = 110, color = '#f5c84c') {
@@ -526,9 +483,7 @@
       }
 
       function savePersistentStats() {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.stats));
-        } catch (_) {}
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.stats)); } catch (_) {}
       }
 
       function loadPersistentStats() {
@@ -544,16 +499,12 @@
         } catch (_) {}
       }
 
-      // =========================================================================
-      // 4. TOKENS, COMBAT & EVENTS
-      // =========================================================================
       function upsertToken({ userId, handle, avatarUrl = '', deltaScore = 0, weaponStyle = null, isBoss = false }) {
         const id = String(userId || handle || 'anon');
         let tok = state.tokens.get(id);
 
         if (!tok) {
           if (state.tokens.size >= MAX_TOKENS) {
-            // Evict smallest non-boss token
             let smallest = null;
             for (const t of state.tokens.values()) {
               if (t.isBoss) continue;
@@ -561,9 +512,9 @@
             }
             if (smallest) state.tokens.delete(smallest.id);
           }
-          const padX = 48;
+          const padX = 56;
           const x = isBoss ? state.width / 2 : padX + Math.random() * Math.max(40, state.width - padX * 2);
-          const y = isBoss ? state.height * 0.42 : 120 + Math.random() * Math.max(80, state.height - 260);
+          const y = isBoss ? state.height * 0.42 : 150 + Math.random() * Math.max(80, state.height - 320);
           tok = {
             id,
             handle: sanitizeHandle(handle || id),
@@ -573,7 +524,7 @@
             vx: (Math.random() - 0.5) * 140,
             vy: (Math.random() - 0.5) * 140,
             score: Math.max(isBoss ? 2500 : 100, deltaScore),
-            r: 18,
+            r: 22,
             tier: 0,
             kos: 0,
             streak: 0,
@@ -614,25 +565,21 @@
           killer.score += bounty;
           killer.r = computeRadius(killer.score, killer.isBoss);
           checkTierUp(killer);
-          spawnFloatingText(killer.x, killer.y - killer.r - 18, `+${fmtNum(bounty)} HP`, '#fbbf24', 12);
+          spawnFloatingText(killer.x, killer.y - killer.r - 20, `+${fmtNum(bounty)} HP`, '#fbbf24', 14);
           pushKoFeed(`${killer.handle} KO'd ${victim.handle} (+${fmtNum(bounty)})`);
         } else {
           pushKoFeed(`${victim.handle} was KO'd`);
         }
 
-        // Particles burst
         for (let i = 0; i < 16; i++) {
           const ang = (Math.PI * 2 * i) / 16 + Math.random() * 0.25;
           const spd = 70 + Math.random() * 140;
           state.particles.push({
-            x: victim.x,
-            y: victim.y,
-            vx: Math.cos(ang) * spd,
-            vy: Math.sin(ang) * spd,
-            r: 2 + Math.random() * 3,
+            x: victim.x, y: victim.y,
+            vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+            r: 2.5 + Math.random() * 3.5,
             color: victim.isBoss ? '#e879f9' : '#f43f5e',
-            life: 0.45,
-            maxLife: 0.45
+            life: 0.45, maxLife: 0.45
           });
         }
 
@@ -647,8 +594,8 @@
           victim.kos = 0;
           victim.streak = 0;
           victim.r = computeRadius(victim.score, false);
-          victim.x = 50 + Math.random() * Math.max(40, state.width - 100);
-          victim.y = 140 + Math.random() * Math.max(80, state.height - 280);
+          victim.x = 60 + Math.random() * Math.max(40, state.width - 120);
+          victim.y = 160 + Math.random() * Math.max(80, state.height - 340);
           victim.vx = (Math.random() - 0.5) * 180;
           victim.vy = (Math.random() - 0.5) * 180;
           victim.pulse = 1;
@@ -661,11 +608,7 @@
         const lastHit = state.pairCooldowns.get(pairKey) || 0;
         if (now - lastHit < state.combat.hitCd) return;
         state.pairCooldowns.set(pairKey, now);
-
-        // Keep cooldown map compact for 24/7 streams
-        if (state.pairCooldowns.size > 600) {
-          state.pairCooldowns.clear();
-        }
+        if (state.pairCooldowns.size > 600) state.pairCooldowns.clear();
 
         const mult = (state.chanceSecondsLeft > 0 ? 2 : 1) * state.combat.dmgMult;
         const dmg = Math.max(4, Math.round((impact * 0.08 + 6) * mult));
@@ -674,11 +617,11 @@
         if (a.score >= b.score) {
           b.score = Math.max(0, b.score - dmg);
           a.score = Math.max(0, a.score + steal);
-          spawnFloatingText(b.x, b.y - b.r - 8, `-${dmg}`, '#fda4af', 10);
+          spawnFloatingText(b.x, b.y - b.r - 10, `-${dmg}`, '#fda4af', 12);
         } else {
           a.score = Math.max(0, a.score - dmg);
           b.score = Math.max(0, b.score + steal);
-          spawnFloatingText(a.x, a.y - a.r - 8, `-${dmg}`, '#fda4af', 10);
+          spawnFloatingText(a.x, a.y - a.r - 10, `-${dmg}`, '#fda4af', 12);
         }
 
         a.r = computeRadius(a.score, a.isBoss);
@@ -688,7 +631,6 @@
         a.spinBoost = Math.min(18, (a.spinBoost || 0) + 9);
         b.spinBoost = Math.min(18, (b.spinBoost || 0) + 9);
 
-        // Contact sparks (Beyblade friction burst)
         const mx = (a.x + b.x) * 0.5;
         const my = (a.y + b.y) * 0.5;
         const sparkCount = impact > 180 ? 10 : 5;
@@ -696,21 +638,18 @@
           const ang = Math.random() * Math.PI * 2;
           const spd = 110 + Math.random() * 210;
           state.particles.push({
-            x: mx,
-            y: my,
-            vx: Math.cos(ang) * spd,
-            vy: Math.sin(ang) * spd,
-            r: 1.5 + Math.random() * 2.2,
+            x: mx, y: my,
+            vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+            r: 2 + Math.random() * 2.5,
             color: i % 2 === 0 ? '#fef08a' : '#ffffff',
-            life: 0.22 + Math.random() * 0.12,
-            maxLife: 0.34
+            life: 0.22 + Math.random() * 0.12, maxLife: 0.34
           });
         }
 
         if (impact > 180) {
           state.shakeTime = Math.max(state.shakeTime, 0.08);
           state.shakeMag = Math.max(state.shakeMag, 3.2);
-          addShockwave(mx, my, 46, '#fde68a');
+          addShockwave(mx, my, 52, '#fde68a');
         }
 
         if (a.tier >= 1 && b.tier >= 1) sfxBladeClash();
@@ -747,8 +686,8 @@
             const coins = Math.max(1, Number(ev.coins || ev.deltaScore || ev.diamondCount) || 30);
             const bonus = coins >= 299 ? 10500 : coins * 12;
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: bonus * mult });
-            addShockwave(tok.x, tok.y, coins >= 299 ? 210 : coins >= 99 ? 160 : 95, coins >= 299 ? '#f43f5e' : coins >= 99 ? '#f5c84c' : '#38bdf8');
-            spawnFloatingText(tok.x, tok.y - tok.r - 12, `+${fmtNum(bonus * mult)}`, coins >= 299 ? '#fda4af' : '#38bdf8', coins >= 299 ? 14 : 12);
+            addShockwave(tok.x, tok.y, coins >= 299 ? 220 : coins >= 99 ? 170 : 105, coins >= 299 ? '#f43f5e' : coins >= 99 ? '#f5c84c' : '#38bdf8');
+            spawnFloatingText(tok.x, tok.y - tok.r - 14, `+${fmtNum(bonus * mult)}`, coins >= 299 ? '#fda4af' : '#38bdf8', 14);
           } else if (type === 'chat') {
             const msg = String(ev.message || ev.comment || '').trim().toLowerCase();
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: 5 * mult });
@@ -765,24 +704,16 @@
                 const ang = Math.atan2(nearest.y - tok.y, nearest.x - tok.x);
                 tok.vx += Math.cos(ang) * 340;
                 tok.vy += Math.sin(ang) * 340;
-                spawnFloatingText(tok.x, tok.y - tok.r - 10, 'DASH!', '#67e8f9', 11);
+                spawnFloatingText(tok.x, tok.y - tok.r - 12, 'DASH!', '#67e8f9', 13);
               }
-            } else if (msg.startsWith('!find')) {
-              tok.findPulse = 2.4;
-            } else if (msg.startsWith('!blade')) {
-              tok.weaponStyle = 'kunai';
-            } else if (msg.startsWith('!katana')) {
-              tok.weaponStyle = 'katana';
-            } else if (msg.startsWith('!scythe')) {
-              tok.weaponStyle = 'scythe';
-            }
+            } else if (msg.startsWith('!find')) tok.findPulse = 2.4;
+            else if (msg.startsWith('!blade')) tok.weaponStyle = 'kunai';
+            else if (msg.startsWith('!katana')) tok.weaponStyle = 'katana';
+            else if (msg.startsWith('!scythe')) tok.weaponStyle = 'scythe';
           }
         }
       }
 
-      // =========================================================================
-      // 5. SIMULATION HELPERS
-      // =========================================================================
       function simulateJoin(n = 8) {
         for (let i = 0; i < n; i++) {
           const name = DEMO_NAMES[Math.floor(Math.random() * DEMO_NAMES.length)] + Math.floor(Math.random() * 99);
@@ -791,14 +722,9 @@
       }
 
       function spawnBoss() {
-        const b = upsertToken({
-          userId: 'shadow_boss',
-          handle: 'SHADOW BOSS',
-          deltaScore: 4500,
-          isBoss: true
-        });
-        addShockwave(b.x, b.y, 180, '#e879f9');
-        spawnFloatingText(b.x, b.y - b.r - 18, 'RAID BOSS!', '#f0abfc', 15);
+        const b = upsertToken({ userId: 'shadow_boss', handle: 'SHADOW BOSS', deltaScore: 4500, isBoss: true });
+        addShockwave(b.x, b.y, 190, '#e879f9');
+        spawnFloatingText(b.x, b.y - b.r - 20, 'RAID BOSS!', '#f0abfc', 16);
         sfxTierUp();
       }
 
@@ -817,23 +743,19 @@
         state.pairCooldowns.clear();
         state.timeLeft = state.roundDuration;
         state.chanceSecondsLeft = 0;
-        if (!IS_LIVE_MODE) simulateJoin(30);
+        if (!IS_LIVE_MODE) simulateJoin(24);
         syncHUD();
       }
 
-      // =========================================================================
-      // 6. PHYSICS (Spatial Grid for 60 FPS)
-      // =========================================================================
       function stepPhysics(dt) {
         const w = state.width;
         const h = state.height;
-        const padTop = 96;
-        const padBottom = 86;
+        const padTop = 116;
+        const padBottom = 104;
 
-        // Sudden Death inward squeeze during final 60s
-        const squeeze = state.timeLeft <= 60 ? (60 - state.timeLeft) * 0.7 : 0;
-        const minX = 12 + squeeze;
-        const maxX = w - 12 - squeeze;
+        const squeeze = state.timeLeft <= 60 ? (60 - state.timeLeft) * 0.65 : 0;
+        const minX = 16 + squeeze;
+        const maxX = w - 16 - squeeze;
         const minY = padTop + squeeze * 0.5;
         const maxY = h - padBottom - squeeze * 0.5;
 
@@ -852,11 +774,9 @@
           if (t.findPulse > 0) t.findPulse = Math.max(0, t.findPulse - dt);
           if (t.dashCd > 0) t.dashCd = Math.max(0, t.dashCd - dt);
 
-          // Gentle center pull so action stays lively
           t.vx += (w * 0.5 - t.x) * 0.045 * dt;
           t.vy += ((minY + maxY) * 0.5 - t.y) * 0.045 * dt;
 
-          // Wall bounce
           if (t.x - t.r < minX) { t.x = minX + t.r; t.vx = Math.abs(t.vx) * 0.85; }
           if (t.x + t.r > maxX) { t.x = maxX - t.r; t.vx = -Math.abs(t.vx) * 0.85; }
           if (t.y - t.r < minY) { t.y = minY + t.r; t.vy = Math.abs(t.vy) * 0.85; }
@@ -870,7 +790,6 @@
           cell.push(t);
         }
 
-        // Spatial-grid neighbor collision check
         for (const a of list) {
           const cx = Math.floor(a.x / CELL_SIZE);
           const cy = Math.floor(a.y / CELL_SIZE);
@@ -897,11 +816,7 @@
                   const dvy = b.vy - a.vy;
                   const relVel = dvx * nx + dvy * ny;
                   if (relVel < 0) {
-                    // Beyblade-style high-energy elastic bounce + slight tangential kick
-                    const bounce = 1.65;
-                    const minRecoil = 155;
-                    const rawImpulse = Math.max(minRecoil, -relVel * bounce);
-                    const impulse = Math.min(480, rawImpulse);
+                    const impulse = Math.min(480, Math.max(155, -relVel * 1.65));
                     const tangentX = -ny;
                     const tangentY = nx;
                     const spinKick = (Math.random() - 0.5) * 70;
@@ -918,34 +833,27 @@
           }
         }
 
-        // Update particles, shockwaves, floating texts
         for (let i = state.particles.length - 1; i >= 0; i--) {
           const p = state.particles[i];
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.life -= dt;
+          p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
           if (p.life <= 0) state.particles.splice(i, 1);
         }
         for (let i = state.shockwaves.length - 1; i >= 0; i--) {
           const sw = state.shockwaves[i];
-          sw.life -= dt;
-          sw.r = sw.maxR * (1 - sw.life / sw.maxLife);
+          sw.life -= dt; sw.r = sw.maxR * (1 - sw.life / sw.maxLife);
           if (sw.life <= 0) state.shockwaves.splice(i, 1);
         }
         for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
           const ft = state.floatingTexts[i];
-          ft.y += ft.vy * dt;
-          ft.life -= dt;
+          ft.y += ft.vy * dt; ft.life -= dt;
           if (ft.life <= 0) state.floatingTexts.splice(i, 1);
         }
       }
 
-      // =========================================================================
-      // 7. RENDERING (With Orbiting Anime Weapons & Name/Points Below Bubble)
-      // =========================================================================
       function drawOrbitWeapons(t) {
         const count = t.isBoss ? 6 : t.tier === 3 ? 6 : t.tier === 2 ? 3 : t.tier === 1 ? 2 : 1;
-        const orbitR = t.r + 7;
+        const s = state.mobileScale || 1;
+        const orbitR = t.r + 8 * s;
         const style = t.weaponStyle || (t.tier >= 2 ? 'scythe' : t.tier === 1 ? 'katana' : 'kunai');
 
         for (let i = 0; i < count; i++) {
@@ -953,32 +861,22 @@
           ctx.save();
           ctx.translate(t.x + Math.cos(ang) * orbitR, t.y + Math.sin(ang) * orbitR);
           ctx.rotate(ang + Math.PI * 0.5);
+          ctx.scale(s, s);
 
           if (style === 'scythe') {
             ctx.strokeStyle = t.isBoss ? '#f0abfc' : '#fbbf24';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(0, 6);
-            ctx.lineTo(0, -8);
-            ctx.stroke();
+            ctx.lineWidth = 2.4;
+            ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(0, -8); ctx.stroke();
             ctx.fillStyle = t.isBoss ? '#e879f9' : '#fde68a';
-            ctx.beginPath();
-            ctx.arc(3, -7, 5, Math.PI, Math.PI * 1.9);
-            ctx.fill();
+            ctx.beginPath(); ctx.arc(3, -7, 5.5, Math.PI, Math.PI * 1.9); ctx.fill();
           } else if (style === 'katana') {
             ctx.fillStyle = '#e0f2fe';
-            ctx.fillRect(-1.5, -10, 3, 14);
+            ctx.fillRect(-1.8, -11, 3.6, 15);
             ctx.fillStyle = '#f59e0b';
-            ctx.fillRect(-4, 2, 8, 2);
+            ctx.fillRect(-4.5, 2, 9, 2.5);
           } else {
             ctx.fillStyle = '#bae6fd';
-            ctx.beginPath();
-            ctx.moveTo(0, -7);
-            ctx.lineTo(3, 2);
-            ctx.lineTo(0, 5);
-            ctx.lineTo(-3, 2);
-            ctx.closePath();
-            ctx.fill();
+            ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(3.5, 2); ctx.lineTo(0, 6); ctx.lineTo(-3.5, 2); ctx.closePath(); ctx.fill();
           }
           ctx.restore();
         }
@@ -991,40 +889,31 @@
         }
         ctx.clearRect(0, 0, state.width, state.height);
 
-        // Shockwaves
         for (const sw of state.shockwaves) {
           ctx.save();
           ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife);
           ctx.strokeStyle = sw.color;
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
-          ctx.stroke();
+          ctx.lineWidth = 3.5;
+          ctx.beginPath(); ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2); ctx.stroke();
           ctx.restore();
         }
 
-        // Tokens sorted by size so big leaders render cleanly on top
+        const s = state.mobileScale || 1;
         const tokens = Array.from(state.tokens.values()).sort((a, b) => a.r - b.r);
         for (const t of tokens) {
           drawOrbitWeapons(t);
 
-          // Find-me pulse ring
           if (t.findPulse > 0) {
             ctx.save();
             ctx.strokeStyle = '#38bdf8';
-            ctx.lineWidth = 2.5;
+            ctx.lineWidth = 3;
             ctx.globalAlpha = Math.min(1, t.findPulse);
-            ctx.beginPath();
-            ctx.arc(t.x, t.y, t.r + 10 + Math.sin(performance.now() * 0.015) * 4, 0, Math.PI * 2);
-            ctx.stroke();
+            ctx.beginPath(); ctx.arc(t.x, t.y, t.r + 12 + Math.sin(performance.now() * 0.015) * 4, 0, Math.PI * 2); ctx.stroke();
             ctx.restore();
           }
 
-          // Avatar circle or monogram
           ctx.save();
-          ctx.beginPath();
-          ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
-          ctx.clip();
+          ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2); ctx.clip();
           const rec = t.avatarUrl ? getAvatarRecord(t.avatarUrl) : null;
           if (rec && rec.status === 'ok') {
             ctx.drawImage(rec.img, t.x - t.r, t.y - t.r, t.r * 2, t.r * 2);
@@ -1032,17 +921,16 @@
             ctx.fillStyle = t.color;
             ctx.fillRect(t.x - t.r, t.y - t.r, t.r * 2, t.r * 2);
             ctx.fillStyle = '#fff';
-            ctx.font = `800 ${Math.max(9, Math.round(t.r * 0.72))}px Inter, sans-serif`;
+            ctx.font = `800 ${Math.max(12, Math.round(t.r * 0.72))}px Inter, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(t.handle.slice(0, 2).toUpperCase(), t.x, t.y + 1);
           }
           ctx.restore();
 
-          // Rim outline
           ctx.beginPath();
           ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
-          ctx.lineWidth = t.hitFlash > 0 || t.isBoss || t.id === state.crownLeaderId ? 3 : 1.75;
+          ctx.lineWidth = (t.hitFlash > 0 || t.isBoss || t.id === state.crownLeaderId ? 3.5 : 2.2) * Math.min(1.25, s);
           ctx.strokeStyle = t.hitFlash > 0
             ? '#ffffff'
             : t.isBoss
@@ -1051,39 +939,47 @@
                 ? '#f5c84c'
                 : t.streak >= 3
                   ? '#f43f5e'
-                  : 'rgba(255,255,255,0.45)';
+                  : 'rgba(255,255,255,0.55)';
           ctx.stroke();
 
-          // Name & remaining points below every bubble
-          // Name & remaining HP below every bubble (single number only)
+          // Name & single HP label below bubble with dark stroke for phone legibility
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
-          ctx.font = '700 8.5px Inter, sans-serif';
-          ctx.fillStyle = t.isBoss ? '#f5d0fe' : 'rgba(255,255,255,0.92)';
-          ctx.fillText(t.handle.slice(0, 10), t.x, t.y + t.r + 3);
+          ctx.lineJoin = 'round';
+          const nameFont = Math.round(11 * s);
+          const hpFont = Math.round(11.5 * s);
 
-          ctx.font = '800 8.5px Inter, sans-serif';
+          ctx.font = `800 ${nameFont}px Inter, sans-serif`;
+          ctx.lineWidth = 3.5;
+          ctx.strokeStyle = 'rgba(7, 4, 13, 0.92)';
+          const labelName = t.handle.slice(0, 10);
+          ctx.strokeText(labelName, t.x, t.y + t.r + 4);
+          ctx.fillStyle = t.isBoss ? '#f5d0fe' : '#ffffff';
+          ctx.fillText(labelName, t.x, t.y + t.r + 4);
+
+          ctx.font = `900 ${hpFont}px Inter, sans-serif`;
+          const hpText = fmtNum(t.score);
+          ctx.strokeText(hpText, t.x, t.y + t.r + 4 + nameFont + 1);
           ctx.fillStyle = t.score <= 30 ? '#fda4af' : '#fde68a';
-          ctx.fillText(fmtNum(t.score), t.x, t.y + t.r + 12);
+          ctx.fillText(hpText, t.x, t.y + t.r + 4 + nameFont + 1);
         }
 
-        // Particles
         for (const p of state.particles) {
           ctx.save();
           ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
           ctx.fillStyle = p.color;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
           ctx.restore();
         }
 
-        // Floating text
         for (const ft of state.floatingTexts) {
           ctx.save();
           ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
-          ctx.font = `900 ${ft.size}px Inter, sans-serif`;
+          ctx.font = `900 ${Math.round(ft.size * s)}px Inter, sans-serif`;
           ctx.textAlign = 'center';
+          ctx.lineWidth = 3.5;
+          ctx.strokeStyle = 'rgba(7, 4, 13, 0.9)';
+          ctx.strokeText(ft.text, ft.x, ft.y);
           ctx.fillStyle = ft.color;
           ctx.fillText(ft.text, ft.x, ft.y);
           ctx.restore();
@@ -1092,9 +988,6 @@
         ctx.restore();
       }
 
-      // =========================================================================
-      // 8. HUD SYNC & NETWORK BRIDGE
-      // =========================================================================
       function syncHUD() {
         document.getElementById('participantCount').textContent = String(state.tokens.size);
         document.getElementById('timerDisplay').textContent = fmtClock(state.timeLeft);
@@ -1110,16 +1003,14 @@
           banner.classList.add('hidden');
         }
 
-        const top = Array.from(state.tokens.values())
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 5);
+        const top = Array.from(state.tokens.values()).sort((a, b) => b.score - a.score).slice(0, 5);
         state.crownLeaderId = top[0] ? top[0].id : null;
 
         const leadersKey = top.map((t) => `${t.id}:${Math.floor(t.score)}`).join('|');
         if (leadersKey !== state.lastLeadersKey) {
           state.lastLeadersKey = leadersKey;
           document.getElementById('leaderChips').innerHTML = top.map((t, i) => `
-            <div class="glass-pill rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap flex items-center gap-1">
+            <div class="glass-pill rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap flex items-center gap-1">
               <span class="text-amber-300">#${i + 1}</span>
               <span class="text-white">${t.handle}</span>
               <span class="text-amber-200 tabular-nums">${fmtNum(t.score)}</span>
@@ -1131,7 +1022,7 @@
         if (koKey !== state.lastKoKey) {
           state.lastKoKey = koKey;
           document.getElementById('koFeed').innerHTML = state.koFeed.map((k) => `
-            <div class="px-2 py-0.5 rounded-full bg-rose-950/75 border border-rose-400/35 text-[9.5px] font-bold text-rose-100">
+            <div class="px-2.5 py-0.5 rounded-full bg-rose-950/80 border border-rose-400/35 text-[10.5px] font-bold text-rose-100">
               ⚔ ${k.text}
             </div>
           `).join('');
@@ -1158,17 +1049,13 @@
           state.ws = ws;
           setConnStatus('Connecting...', 'idle');
           ws.onopen = () => setConnStatus('WS Connected', 'ok');
-          ws.onmessage = (ev) => {
-            try { enqueueEvent(JSON.parse(ev.data)); } catch (_) {}
-          };
+          ws.onmessage = (ev) => { try { enqueueEvent(JSON.parse(ev.data)); } catch (_) {} };
           ws.onclose = () => {
             setConnStatus('Reconnecting...', 'err');
             state.wsReconnectTimer = setTimeout(() => connectWebSocket(url), 3000);
           };
           ws.onerror = () => setConnStatus('WS Error', 'err');
-        } catch (_) {
-          setConnStatus('WS Failed', 'err');
-        }
+        } catch (_) { setConnStatus('WS Failed', 'err'); }
       }
 
       if ('BroadcastChannel' in window) {
@@ -1179,9 +1066,6 @@
         if (ev && ev.data && typeof ev.data === 'object' && ev.data.type) enqueueEvent(ev.data);
       });
 
-      // =========================================================================
-      // 9. SELF-TEST SUITE
-      // =========================================================================
       function runSelfTest() {
         const before = state.tokens.size;
         const tA = upsertToken({ userId: '__test_a', handle: 'TestA', deltaScore: 150 });
@@ -1196,18 +1080,17 @@
         return ok;
       }
 
-      // =========================================================================
-      // 10. UI BINDINGS & MAIN LOOP
-      // =========================================================================
       function resizeCanvas() {
         const frame = document.getElementById('arenaFrame');
         const rect = frame.getBoundingClientRect();
         state.width = Math.max(320, rect.width);
         state.height = Math.max(480, rect.height);
+        state.mobileScale = state.width <= 540 || IS_LIVE_MODE ? 1.32 : 1.15;
         state.dpr = Math.min(2, window.devicePixelRatio || 1);
         canvas.width = Math.round(state.width * state.dpr);
         canvas.height = Math.round(state.height * state.dpr);
         ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+        for (const t of state.tokens.values()) t.r = computeRadius(t.score, t.isBoss);
       }
 
       function toggleHud() {
@@ -1228,10 +1111,7 @@
         document.getElementById('simBossBtn').addEventListener('click', spawnBoss);
         document.getElementById('runSelfTestBtn').addEventListener('click', runSelfTest);
         document.getElementById('resetRoundBtn').addEventListener('click', resetRound);
-
-        document.getElementById('simGiftBtn').addEventListener('click', () => {
-          enqueueEvent({ type: 'gift', userId: 'nova_whale', handle: 'nova_whale', coins: 120 });
-        });
+        document.getElementById('simGiftBtn').addEventListener('click', () => enqueueEvent({ type: 'gift', userId: 'nova_whale', handle: 'nova_whale', coins: 120 }));
         document.getElementById('simClashBtn').addEventListener('click', () => {
           const list = Array.from(state.tokens.values());
           if (list.length >= 2) applyCombatClash(list[0], list[1], 190);
@@ -1262,45 +1142,31 @@
 
         document.getElementById('applyTimerBtn').addEventListener('click', () => {
           const s = Math.max(30, Number(document.getElementById('roundMinutesInput').value) || 830);
-          state.roundDuration = s;
-          state.timeLeft = s;
-          syncHUD();
+          state.roundDuration = s; state.timeLeft = s; syncHUD();
         });
 
-        document.getElementById('connectWsBtn').addEventListener('click', () => {
-          connectWebSocket(document.getElementById('wsUrlInput').value.trim());
-        });
+        document.getElementById('connectWsBtn').addEventListener('click', () => connectWebSocket(document.getElementById('wsUrlInput').value.trim()));
 
         document.querySelectorAll('.preset-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const p = btn.dataset.preset;
-            const sample = p === 'gift'
-              ? { type: 'gift', userId: 'king_01', handle: 'king_01', coins: 99 }
-              : p === 'like'
-                ? { type: 'like', userId: 'tapper_01', handle: 'tapper_01', count: 15 }
-                : p === 'chat'
-                  ? { type: 'chat', userId: 'nova_star', handle: 'nova_star', message: '!dash' }
-                  : { type: 'join', userId: 'new_viewer', handle: 'new_viewer' };
+            const sample = p === 'gift' ? { type: 'gift', userId: 'king_01', handle: 'king_01', coins: 99 }
+              : p === 'like' ? { type: 'like', userId: 'tapper_01', handle: 'tapper_01', count: 15 }
+              : p === 'chat' ? { type: 'chat', userId: 'nova_star', handle: 'nova_star', message: '!dash' }
+              : { type: 'join', userId: 'new_viewer', handle: 'new_viewer' };
             document.getElementById('jsonPayloadInput').value = JSON.stringify(sample, null, 2);
           });
         });
 
         document.getElementById('injectJsonBtn').addEventListener('click', () => {
-          try {
-            enqueueEvent(JSON.parse(document.getElementById('jsonPayloadInput').value));
-            showToast('Event injected!');
-          } catch (_) {
-            showToast('Invalid JSON payload');
-          }
+          try { enqueueEvent(JSON.parse(document.getElementById('jsonPayloadInput').value)); showToast('Event injected!'); }
+          catch (_) { showToast('Invalid JSON payload'); }
         });
 
         document.getElementById('exportStatsBtn').addEventListener('click', () => {
           const blob = new Blob([JSON.stringify(state.stats, null, 2)], { type: 'application/json' });
           const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = 'stats-backup.json';
-          a.click();
-          URL.revokeObjectURL(a.href);
+          a.href = URL.createObjectURL(blob); a.download = 'stats-backup.json'; a.click(); URL.revokeObjectURL(a.href);
         });
 
         const fileInput = document.getElementById('importStatsFile');
@@ -1312,25 +1178,16 @@
           reader.onload = () => {
             try {
               const data = JSON.parse(reader.result);
-              state.stats = {
-                rounds: Number(data.rounds) || 0,
-                totalEvents: Number(data.totalEvents) || 0,
-                kos: Number(data.kos) || 0
-              };
-              savePersistentStats();
-              syncHUD();
-              showToast('Stats imported!');
-            } catch (_) {
-              showToast('Invalid backup file');
-            }
+              state.stats = { rounds: Number(data.rounds) || 0, totalEvents: Number(data.totalEvents) || 0, kos: Number(data.kos) || 0 };
+              savePersistentStats(); syncHUD(); showToast('Stats imported!');
+            } catch (_) { showToast('Invalid backup file'); }
           };
           reader.readAsText(file);
         });
 
         document.getElementById('clearStatsBtn').addEventListener('click', () => {
           state.stats = { rounds: 0, totalEvents: 0, kos: 0 };
-          savePersistentStats();
-          syncHUD();
+          savePersistentStats(); syncHUD();
         });
 
         window.addEventListener('keydown', (e) => {
@@ -1342,19 +1199,16 @@
       function tick(now) {
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
         lastTime = now;
-
         if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
 
         if (!state.timerPaused && state.podiumTimer <= 0) {
           state.timeLeft = Math.max(0, state.timeLeft - dt);
           const ceilSec = Math.ceil(state.timeLeft);
           if (ceilSec <= 15 && ceilSec > 0 && ceilSec !== state.lastHeartbeatSec) {
-            state.lastHeartbeatSec = ceilSec;
-            sfxHeartbeat();
+            state.lastHeartbeatSec = ceilSec; sfxHeartbeat();
           }
           if (state.timeLeft <= 0) {
-            state.stats.rounds += 1;
-            savePersistentStats();
+            state.stats.rounds += 1; savePersistentStats();
             const top3 = Array.from(state.tokens.values()).sort((a, b) => b.score - a.score).slice(0, 3);
             document.getElementById('podiumList').innerHTML = top3.map((t, i) => `
               <div class="glass-pill rounded-xl px-3 py-2 flex items-center justify-between text-xs font-bold">
@@ -1368,10 +1222,7 @@
         } else if (state.podiumTimer > 0) {
           state.podiumTimer -= dt;
           document.getElementById('podiumCountdown').textContent = String(Math.max(1, Math.ceil(state.podiumTimer)));
-          if (state.podiumTimer <= 0) {
-            document.getElementById('podiumOverlay').classList.add('hidden');
-            resetRound();
-          }
+          if (state.podiumTimer <= 0) { document.getElementById('podiumOverlay').classList.add('hidden'); resetRound(); }
         }
 
         if (state.chanceSecondsLeft > 0) state.chanceSecondsLeft = Math.max(0, state.chanceSecondsLeft - dt);
@@ -1380,7 +1231,7 @@
           state.autoCrowdTimer += dt;
           if (state.autoCrowdTimer >= 1.6) {
             state.autoCrowdTimer = 0;
-            if (state.tokens.size < 45) simulateJoin(2);
+            if (state.tokens.size < 36) simulateJoin(2);
           }
         }
 
@@ -1388,10 +1239,7 @@
         stepPhysics(dt);
         renderArena();
 
-        if (now - state.lastHudSync > 180) {
-          state.lastHudSync = now;
-          syncHUD();
-        }
+        if (now - state.lastHudSync > 180) { state.lastHudSync = now; syncHUD(); }
         requestAnimationFrame(tick);
       }
 
@@ -1406,7 +1254,7 @@
         connectWebSocket(LIVE_WS_URL);
         showToast('LIVE Mode active — waiting for TikFinity events.');
       } else {
-        simulateJoin(32);
+        simulateJoin(24);
       }
 
       syncHUD();
