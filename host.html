@@ -90,7 +90,7 @@
     const st = $('status');
     st.className = on ? (game.tikfinity ? 'ok' : 'bad') : 'bad';
     const text = on
-      ? `Connected to ${game.build} ${game.version}. ${game.players} players. ${game.tikfinity ? 'TikFinity is on.' : 'The game has no TikFinity connection.'}`
+      ? `Connected to ${game.build} ${game.version}. ${game.players} in the game${game.waiting ? `, ${game.waiting} waiting` : ''}. ${game.tikfinity ? 'TikFinity is on.' : 'The game has no TikFinity connection.'}`
       : 'The game is not open in this browser. The buttons copy a command: paste it in your LIVE chat from your host account. The game link needs &host=yourusername.';
     if (st.textContent !== text) st.textContent = text;
     $('next').disabled = on && game.phase !== 'ROUND_END';

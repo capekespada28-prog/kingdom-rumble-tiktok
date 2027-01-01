@@ -18,13 +18,15 @@ Each game file is self-contained, with Tailwind already compiled in. New utility
 
 ## Running
 - Live link: `https://capekespada28-prog.github.io/kingdom-rumble-tiktok/index.html?mode=live`
-- URL options: `round=` seconds (default 900), `podium=` seconds (8), `max=` fighters, `packed=0` (no crowd mode), `lite=1` (lower resolution), `fps=1` (frame counter), `host=` owner's TikTok username (enables chat commands), `bar=0` (let fighters use the wishes corner)
+- URL options: `round=` seconds (default 900), `podium=` seconds (8), `max=` fighters (100), `active=` minutes a quiet viewer still counts as here (5), `packed=0` (no crowd mode), `lite=1` (lower resolution), `fps=1` (frame counter), `host=` owner's TikTok username (enables chat commands), `bar=0` (let fighters use the wishes corner)
 - Events: WebSocket on port 21213, or `http://127.0.0.1:21214/event`
 
 ## Decisions
 - Rounds last 15 minutes: 30-second Titan Showdown, 8-second podium, then the host starts the next round. It restarts alone if no host window or `host=` is set, or after 2 minutes.
 - Combat: damage 0.6, steal 10%, hit cooldown 0.9s. Damage doubles in crowd mode.
 - Crowd mode turns on above 30 players and off at 24 or fewer.
+- At most 100 fight at once; others wait in line. While there is a line, a KO removes the fighter and the next one enters. The removed player comments to rejoin at the back.
+- A new round spawns only viewers seen in the last 5 minutes (any event counts). People who left must never stay as fighters, because that can look like fake activity. TikTok sends no leave event, so this is a time limit.
 - The boss is a timed raid that can't KO players. It must not overpower them early in a round.
 - No team battle mode.
 - **Safe mode:** never prompt for taps or gifts, never show coin prices, and never give power or rewards for them. No bots. Only comments join. `index.html` and any `?mode=live` page are always safe.
