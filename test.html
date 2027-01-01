@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.4';
+      const VERSION = 'v2.5';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -2669,7 +2669,7 @@
         }
       }
 
-      let bossMark = 0;
+      let bossMark = 0, bossAt = -1e9;
       let bossPending = false, bossWarn = 0, bossLeft = 0;
       const bossHitters = new Set();
       function queueBoss() { if (!state.tokens.has('shadow_boss')) bossPending = true; }
@@ -2685,15 +2685,16 @@
         const b = upsertToken({ userId: 'shadow_boss', handle: 'SHADOW BOSS', isBoss: true });
         b.score = hp; b.shield = 0; b.r = computeRadius(hp, true);
         bossLeft = BOSS.seconds;
+        bossAt = performance.now();
         addShockwave(b.x, b.y, 190, '#e879f9');
         announce(`Boss raid! Hit it, win +${BOSS.reward} HP`);
         sfxTierUp();
       }
 
       function manageBoss(elapsed) {
-        if (SAFE_MODE && !hostActive()) { // the host calls raids; a timer does it only when no host window is open
+        if (SAFE_MODE) { // every 4 minutes, unless the host called a raid in the last 2
           const mark = Math.floor((state.roundDuration - state.timeLeft) / BOSS_EVERY);
-          if (mark !== bossMark) { if (mark > bossMark && playerCount() > 0) queueBoss(); bossMark = mark; }
+          if (mark !== bossMark) { if (mark > bossMark && playerCount() > 0 && performance.now() - bossAt > 120000) queueBoss(); bossMark = mark; }
         }
         const boss = state.tokens.get('shadow_boss');
         if (boss) {

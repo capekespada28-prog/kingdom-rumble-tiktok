@@ -27,7 +27,7 @@ Each game file is self-contained, with Tailwind already compiled in. New utility
 - Crowd mode turns on above 30 players and off at 24 or fewer.
 - At most 100 fight at once; others wait in line. While there is a line, a KO removes the fighter and the next one enters. The removed player comments to rejoin at the back.
 - A new round spawns only viewers seen in the last 5 minutes (any event counts). People who left must never stay as fighters, because that can look like fake activity. TikTok sends no leave event, so this is a time limit.
-- The boss is a timed raid that can't KO players. It must not overpower them early in a round. It never appears without players and never counts as one.
+- The boss is a timed raid that can't KO players. It must not overpower them early in a round. It comes every 4 minutes by itself, also when `host=` or the host window is used, and the host can call extra raids; a timed one is skipped if a raid started in the last 2 minutes. It never appears without players and never counts as one.
 - No team battle mode.
 - **Safe mode:** never prompt for taps or gifts, never show coin prices, and never give power or rewards for gifts. No bots. Viewers join by commenting or with 10 taps; follows, shares, gifts and entering the LIVE never add anyone. `index.html` and any `?mode=live` page are always safe.
 - **Taps:** the owner asked for these back on 2027-01-01. Each like adds 1 HP (2 in the Showdown) to that viewer's own fighter. There is no cap: after 300 taps in a round each one gives a little less (`tapHp()`; 1,000 taps = 661 HP). Since v2.4, 10 taps also let a viewer join or rejoin, like a comment (`TAP_JOIN`); those taps give no HP. Taps never call the boss or move the waiting line, and the screen never asks for them.
