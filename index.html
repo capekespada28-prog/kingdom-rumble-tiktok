@@ -1503,7 +1503,7 @@
           </div>
           <div class="rounded-lg bg-black/50 border border-rose-400/45 px-1 py-1">
             <div class="font-extrabold text-rose-200">🥊 Gloves (299)</div>
-            <div class="text-slate-200">TITAN 6-Sword!</div>
+            <div class="text-slate-200">TITAN Battle Axe!</div>
           </div>
         </div>
       </div>
@@ -1673,6 +1673,7 @@
         spawnQueue: [],
         particles: [],
         floatingTexts: [],
+        bolts: [],
         shockwaves: [],
         koFeed: [],
         pairCooldowns: new Map(),
@@ -1813,21 +1814,62 @@
       }
       const milestoneOf = (score) => score >= 50000 ? 3 : score >= 25000 ? 2 : score >= 10000 ? 1 : 0;
 
-      function getSizeTier(score) {
-        if (score >= 10000) return 3;
-        if (score >= 2000) return 2;
-        if (score >= 500) return 1;
-        return 0;
+      // weapon ladder: [HP needed, sprite, blade count, name]. Edit the numbers to tune.
+      const WEAPONS = [
+        [0, 'kunai', 1, 'Dagger'], [500, 'katana', 2, 'Katana'], [2000, 'scythe', 3, 'Scythe'],
+        [10000, 'axe', 4, 'Battle Axe'], [25000, 'fire', 4, 'Fire Sword'], [50000, 'ice', 5, 'Ice Spear'],
+        [100000, 'hammer', 5, 'Thunder Hammer'], [250000, 'dragon', 6, 'Dragon Blades']
+      ];
+      function weaponTier(score) {
+        let i = WEAPONS.length - 1;
+        while (i > 0 && score < WEAPONS[i][0]) i--;
+        return i;
       }
 
-      function checkTierUp(token) {
-        const newTier = getSizeTier(token.score);
-        if (newTier > (token.tier || 0)) {
-          token.tier = newTier;
-          const label = newTier === 3 ? 'TITAN!' : newTier === 2 ? 'WARLORD!' : 'GIANT!';
-          spawnFloatingText(token.x, token.y - token.r - 16, label, '#fde68a', 16);
+      // runs every frame, so weapons follow HP both up and down (a KO drops back to the dagger)
+      function updateWeapon(t) {
+        const w = t.isBoss ? 2 : weaponTier(t.score);
+        if (w > (t.tier || 0) && !t.isBot && !t.isBoss) {
+          addShockwave(t.x, t.y, t.r + 90, '#f5c84c');
+          if (w >= 3) announce(`${Array.from(t.handle).slice(0, 10).join('')} unlocked ${WEAPONS[w][3]}!`);
+          else spawnFloatingText(t.x, t.y - t.r - 16, `${WEAPONS[w][3]}!`, '#fde68a', 14);
           sfxTierUp();
-          addShockwave(token.x, token.y, token.r + 85, '#f5c84c');
+        }
+        t.tier = w;
+      }
+
+      // damage from a weapon effect, credited to its owner
+      function hurt(victim, amount, source) {
+        if (!state.tokens.has(victim.id) || victim.shield > 0 || victim.score <= 0) return;
+        victim.score = Math.max(0, victim.score - amount);
+        victim.r = computeRadius(victim.score, victim.isBoss);
+        victim.hitFlash = 0.1;
+        spawnFloatingText(victim.x, victim.y - victim.r - 10, `-${amount}`, '#fdba74', 12);
+        if (victim.score <= 0) handleKnockout(source, victim);
+      }
+
+      function weaponHit(from, to) {
+        if (from.shield > 0 || to.shield > 0 || from.score <= 0) return;
+        const kind = from.isBoss ? '' : WEAPONS[from.tier || 0][1];
+        if (kind === 'axe') {
+          const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+          to.vx += ((to.x - from.x) / d) * 260; to.vy += ((to.y - from.y) / d) * 260;
+        } else if (kind === 'fire') {
+          to.burnT = 2; to.burnTick = to.burnTick || 0.5; to.burnBy = from.id;
+        } else if (kind === 'ice') {
+          to.slowT = 1.5;
+        } else if (kind === 'hammer' && performance.now() - (from.zapAt || -1e9) > 1000) {
+          let next = null, best = 220;
+          for (const o of state.tokens.values()) {
+            if (o === from || o === to || o.bench || o.shield > 0) continue;
+            const d = Math.hypot(o.x - to.x, o.y - to.y);
+            if (d < best) { best = d; next = o; }
+          }
+          if (!next) return;
+          from.zapAt = performance.now();
+          if (state.bolts.length >= 6) state.bolts.shift();
+          state.bolts.push({ x1: to.x, y1: to.y, x2: next.x, y2: next.y, life: 0.2 });
+          hurt(next, 10, from);
         }
       }
 
@@ -1929,7 +1971,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/reached|dethroned|raid|SHOWDOWN/.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|SHOWDOWN/.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2185,7 +2227,7 @@
           const saved = !isBoss && store.fighters[id];
           if (saved) { tok.score = (Number(saved.s) || 100) + deltaScore; tok.kos = Number(saved.k) || 0; }
           tok.r = computeRadius(tok.score, isBoss);
-          tok.tier = getSizeTier(tok.score);
+          tok.tier = isBoss ? 2 : weaponTier(tok.score);
           tok.milestone = milestoneOf(tok.score);
           tok.shield = isBoss ? 0 : 2.5;
           state.tokens.set(id, tok);
@@ -2197,7 +2239,6 @@
           tok.score = Math.max(0, tok.score + deltaScore);
           tok.r = computeRadius(tok.score, tok.isBoss);
           tok.pulse = 1;
-          checkTierUp(tok);
         }
         tok.lastActive = performance.now();
         if (tok.bench) state.rosterDirty = true;
@@ -2224,7 +2265,6 @@
           killer.score += bounty + (king ? 500 : 0);
           if (king) announce(`${killer.handle} dethroned ${victim.handle}! +500`);
           killer.r = computeRadius(killer.score, killer.isBoss);
-          checkTierUp(killer);
           spawnFloatingText(killer.x, killer.y - killer.r - 20, `+${fmtNum(bounty)} HP`, '#fbbf24', 14);
           pushKoFeed(`${killer.handle} KO'd ${victim.handle} (+${fmtNum(bounty)})`);
         } else {
@@ -2259,6 +2299,8 @@
           victim.pulse = 1;
           victim.shield = 2.5;
           victim.milestone = 0;
+          victim.tier = 0;
+          victim.burnT = 0; victim.slowT = 0; victim.trail = null;
           victim.crownT = 0;
           for (const o of state.tokens.values()) {
             const dx = o.x - victim.x, dy = o.y - victim.y, d = Math.hypot(dx, dy) || 1;
@@ -2291,6 +2333,7 @@
           spawnFloatingText(titan.x, titan.y - titan.r - 10, `-${hit}`, '#fda4af', 12);
           sfxHit(true);
           if (titan.score <= 0) handleKnockout(foe, titan);
+          else { weaponHit(a, b); weaponHit(b, a); }
           return;
         }
         const ac = a.crownT > 0, bc = b.crownT > 0;
@@ -2336,6 +2379,7 @@
 
         if (a.score <= 0 && b.score > 0) handleKnockout(b, a);
         else if (b.score <= 0 && a.score > 0) handleKnockout(a, b);
+        else { weaponHit(a, b); weaponHit(b, a); }
       }
 
       // TikFinity sends { event, data }; the game uses { type, ... }
@@ -2539,6 +2583,24 @@
         const damp = Math.pow(0.992, dt * 60);
         const list = Array.from(state.tokens.values()).filter((t) => !t.bench);
         const grid = new Map();
+        // every fighter charges the nearest opponent and never comes to rest
+        for (const t of list) {
+          let foe = null, best = Infinity;
+          for (const o of list) {
+            if (o === t || o.shield > 0) continue;
+            const d = (o.x - t.x) ** 2 + (o.y - t.y) ** 2;
+            if (d < best) { best = d; foe = o; }
+          }
+          if (foe) {
+            const d = Math.sqrt(best) || 1;
+            t.vx += ((foe.x - t.x) / d) * 150 * dt;
+            t.vy += ((foe.y - t.y) / d) * 150 * dt;
+          }
+          let v = Math.hypot(t.vx, t.vy);
+          if (v < 1) { const a = Math.random() * Math.PI * 2; t.vx = Math.cos(a); t.vy = Math.sin(a); v = 1; }
+          const want = t.slowT > 0 ? 45 : Math.min(420, Math.max(90, v));
+          t.vx *= want / v; t.vy *= want / v;
+        }
         // room for orbiting blades (r + 24) and for the name under the bubble
         const clampToken = (t) => {
           const side = Math.max(t.r + 24, t.labelHalf || 0);
@@ -2555,7 +2617,7 @@
           t.vx *= damp;
           t.vy *= damp;
           if (t.spinBoost > 0) t.spinBoost = Math.max(0, t.spinBoost - dt * 14);
-          t.weaponAngle += (t.isBoss ? 2.4 : 1.7 + t.tier * 0.45 + (t.spinBoost || 0)) * dt;
+          t.weaponAngle += (t.isBoss ? 2.4 : 1.7 + Math.min(t.tier, 3) * 0.45 + (t.spinBoost || 0)) * dt;
           if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt);
           if (t.pulse > 0) t.pulse = Math.max(0, t.pulse - dt * 2);
           if (t.findPulse > 0) t.findPulse = Math.max(0, t.findPulse - dt);
@@ -2568,11 +2630,18 @@
             const dx = titan.x - t.x, dy = titan.y - t.y, d = Math.hypot(dx, dy) || 1;
             t.vx += (dx / d) * 130 * dt; t.vy += (dy / d) * 130 * dt;
           }
-          const m = milestoneOf(t.score);
-          if (m > (t.milestone || 0) && !t.isBoss && !t.isBot) {
-            addShockwave(t.x, t.y, 240, ['#f5c84c', '#f472b6', '#22d3ee'][m - 1]);
-            announce(`${t.handle} reached ${['10K', '25K', '50K'][m - 1]}!`);
+          updateWeapon(t);
+          if (t.slowT > 0) t.slowT -= dt;
+          if (t.burnT > 0) {
+            t.burnT -= dt; t.burnTick -= dt;
+            if (t.burnTick <= 0) { t.burnTick = 0.5; hurt(t, 4, state.tokens.get(t.burnBy) || null); }
           }
+          if (t.tier === 7) {
+            t.trail = t.trail || [];
+            t.trail.push(t.x, t.y);
+            if (t.trail.length > 24) t.trail.splice(0, 2);
+          } else t.trail = null;
+          const m = milestoneOf(t.score);
           t.milestone = m;
           if (t.speedT > 0) {
             t.speedT -= dt;
@@ -2607,10 +2676,6 @@
                 const ry = b.y - a.y;
                 const dist = Math.hypot(rx, ry) || 0.001;
                 const minDist = a.r + b.r;
-                if (list.length > 12 && dist < minDist + 24) {
-                  const f = (minDist + 24 - dist) * 5 * dt / dist;
-                  a.vx -= rx * f; a.vy -= ry * f; b.vx += rx * f; b.vy += ry * f;
-                }
                 if (dist < minDist) {
                   const nx = rx / dist;
                   const ny = ry / dist;
@@ -2644,6 +2709,10 @@
         list.forEach(clampToken); // collisions can push bubbles past the edge
 
         if (state.particles.length > MAX_PARTICLES) state.particles.splice(0, state.particles.length - MAX_PARTICLES);
+        for (let i = state.bolts.length - 1; i >= 0; i--) {
+          state.bolts[i].life -= dt;
+          if (state.bolts[i].life <= 0) state.bolts.splice(i, 1);
+        }
         for (let i = state.particles.length - 1; i >= 0; i--) {
           const p = state.particles[i];
           p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
@@ -2692,10 +2761,36 @@
       }
 
       function weaponSprite(style, boss) {
-        return sprite(`w|${style}|${boss}`, 32, 32, (g) => {
+        return sprite(`w|${style}|${boss}`, 44, 44, (g) => {
           const s = state.mobileScale;
-          g.translate(16, 16); g.scale(s, s);
-          if (style === 'scythe') {
+          g.translate(22, 22); g.scale(s, s);
+          const poly = (color, pts) => {
+            g.fillStyle = color; g.beginPath(); g.moveTo(pts[0], pts[1]);
+            for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+            g.closePath(); g.fill();
+          };
+          if (style === 'axe') {
+            poly('#a16207', [-1.5, -9, 1.5, -9, 1.5, 11, -1.5, 11]);
+            poly('#e2e8f0', [1, -11, 11, -14, 11, 1, 1, -3]);
+            poly('#e2e8f0', [-1, -11, -11, -14, -11, 1, -1, -3]);
+          } else if (style === 'fire') {
+            poly('#ef4444', [0, -16, 6, -6, 3, -6, 6, 3, -6, 3, -3, -6, -6, -6]);
+            poly('#fde047', [0, -12, 2.5, 3, -2.5, 3]);
+            poly('#7c2d12', [-6, 3, 6, 3, 6, 6, -6, 6]);
+            poly('#7c2d12', [-1.5, 6, 1.5, 6, 1.5, 12, -1.5, 12]);
+          } else if (style === 'ice') {
+            poly('#38bdf8', [-1.2, -4, 1.2, -4, 1.2, 14, -1.2, 14]);
+            poly('#a5f3fc', [0, -16, 6, -6, 0, 0, -6, -6]);
+            poly('#ffffff', [0, -13, 2, -6, 0, -3, -2, -6]);
+          } else if (style === 'hammer') {
+            poly('#92400e', [-1.8, -6, 1.8, -6, 1.8, 13, -1.8, 13]);
+            poly('#c4b5fd', [-10, -14, 10, -14, 10, -5, -10, -5]);
+            poly('#fde047', [2, -14, -3, -9, 0, -9, -2, -5, 4, -11, 1, -11]);
+          } else if (style === 'dragon') {
+            poly('#f59e0b', [0, -16, 5, -8, 3, -6, 8, -2, 3, -1, 5, 5, 0, 3, -5, 5, -3, -1, -8, -2, -3, -6, -5, -8]);
+            poly('#fef3c7', [0, -12, 2, 2, -2, 2]);
+            poly('#b91c1c', [-1.5, 3, 1.5, 3, 1.5, 12, -1.5, 12]);
+          } else if (style === 'scythe') {
             g.strokeStyle = boss ? '#f0abfc' : '#fbbf24'; g.lineWidth = 2.4;
             g.beginPath(); g.moveTo(0, 6); g.lineTo(0, -8); g.stroke();
             g.fillStyle = boss ? '#e879f9' : '#fde68a';
@@ -2734,12 +2829,14 @@
       }
 
       function drawOrbitWeapons(t) {
-        const count = t.isBoss || t.tier === 3 ? 6 : t.tier === 2 ? 3 : t.tier === 1 ? 2 : 1;
-        const full = count + (t.speedT > 0 && count < 6 ? 1 : 0) + (t.isBoss ? 0 : t.milestone || 0);
-        const busy = state.tokens.size > 10 && !t.isBoss && !state.topIds.has(t.id);
-        const blades = busy ? 1 : Math.min(full, state.tokens.size > 10 ? 3 : 9);
-        const orbitR = t.r + 8 * state.mobileScale;
-        const img = weaponSprite(t.weaponStyle || (t.tier >= 2 ? 'scythe' : t.tier === 1 ? 'katana' : 'kunai'), t.isBoss);
+        const base = t.isBoss ? 6 : WEAPONS[t.tier || 0][2];
+        const full = Math.min(6, base + (t.speedT > 0 ? 1 : 0));
+        const busy = state.tokens.size > 10 && !t.isBoss;
+        // crowd: one weapon each; top 3 and the Titan show up to four
+        const blades = !busy ? full : (state.topIds.has(t.id) || t.id === state.titanId) ? Math.min(full, 4) : 1;
+        const orbitR = t.r + (t.tier >= 3 ? 13 : 8) * state.mobileScale;
+        // !blade, !katana and !scythe pick a look only until the axe is earned
+        const img = weaponSprite((t.tier < 3 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss);
         for (let i = 0; i < blades; i++) {
           const ang = t.weaponAngle + (Math.PI * 2 * i) / blades;
           ctx.save();
@@ -2771,7 +2868,17 @@
         const nameFont = Math.max(Math.round(13 * s), Math.round(12 / state.zoom));
         const tokens = Array.from(state.tokens.values()).filter((t) => !t.bench).sort((a, b) => a.r - b.r);
         for (const t of tokens) {
+          if (t.trail) {
+            ctx.fillStyle = '#fbbf24';
+            for (let i = 0; i < t.trail.length - 2; i += 2) {
+              ctx.globalAlpha = 0.04 + i * 0.008;
+              ctx.beginPath(); ctx.arc(t.trail[i], t.trail[i + 1], t.r * (0.3 + i * 0.022), 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+          }
           drawOrbitWeapons(t);
+          if (t.burnT > 0) ring(t.x, t.y, t.r + 3, '#fb923c', 5, 0.9);
+          if (t.slowT > 0) ring(t.x, t.y, t.r + 3, '#a5f3fc', 5, 0.9);
           if (t.findPulse > 0) ring(t.x, t.y, t.r + 12 + Math.sin(performance.now() * 0.015) * 4, '#38bdf8', 3, t.findPulse);
           if (t.crownT > 0) ring(t.x, t.y, t.r + 7, '#f5c84c', 5, 0.75);
           if (t.milestone) ring(t.x, t.y, t.r + 13 + Math.sin(performance.now() * 0.006) * 4, ['#f5c84c', '#f472b6', '#22d3ee'][t.milestone - 1], 4, 0.8);
@@ -2789,6 +2896,11 @@
           blit(textSprite(fmtNum(t.score), nameFont, t.score <= 30 ? '#fda4af' : '#fde68a'), t.x, y + nameFont + 1);
         }
 
+        for (const z of state.bolts) {
+          ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4;
+          const mx = (z.x1 + z.x2) / 2, my = (z.y1 + z.y2) / 2;
+          ctx.beginPath(); ctx.moveTo(z.x1, z.y1); ctx.lineTo(mx + 14, my - 14); ctx.lineTo(mx - 10, my + 10); ctx.lineTo(z.x2, z.y2); ctx.stroke();
+        }
         for (const p of state.particles) {
           ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
           ctx.fillStyle = p.color;
