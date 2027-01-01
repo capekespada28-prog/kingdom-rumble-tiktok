@@ -1638,7 +1638,7 @@
       const ROUND_SECONDS = Math.max(40, Number(URL_PARAMS.get('round')) || 830);
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
-      const MAX_ON_SCREEN = Math.min(50, Math.max(8, Number(URL_PARAMS.get('max')) || 30));
+      const MAX_ON_SCREEN = Math.min(60, Math.max(8, Number(URL_PARAMS.get('max')) || 40));
       const STORAGE_KEY = 'kingdom_rumble_state_v2';
 
       const MIN_RADIUS = 24;
@@ -1995,7 +1995,7 @@
             spawnBoss(); announce('Like goal reached: boss raid!');
           }
         }
-        if (type !== 'join') { t.engagedAt = performance.now(); if (t.bench) state.rosterDirty = true; }
+        if (type !== 'join' && t.bench && !t.boosted) { t.boosted = true; t.queuedAt -= 60000; }
         if (type !== 'gift') return;
         t.giftAt = performance.now();
         state.rosterDirty = true;
@@ -2171,17 +2171,19 @@
         rosterAt = now;
         const all = Array.from(state.tokens.values());
         const top = new Set(all.filter((t) => !t.isBot && !t.isBoss).sort((a, b) => b.score - a.score).slice(0, 3));
-        // titan and boss, then top 3, then fresh gifters, then recently active (on-screen ones stay at least 6s)
-        const rank = (t) => (t.isBoss || t.id === state.titanId) ? 1e12 : top.has(t) ? 1e11
-          : now - (t.giftAt || -1e9) < 20000 ? 1e10 + t.giftAt
-          : !t.bench && now - (t.enteredAt || 0) < 6000 ? 1e9 + t.enteredAt : t.engagedAt && now - t.engagedAt < 120000 ? 1e8 + t.engagedAt // tappers and chatters before scroll-by joins
-          : (t.lastActive || 0);
-        all.sort((a, b) => rank(b) - rank(a));
+        // 0: boss, Titan, top 3, fresh gifters. 1: already fighting (until defeated). 2: the waiting line.
+        const group = (t) => t.isBoss || t.id === state.titanId || top.has(t) || now - (t.giftAt || -1e9) < 20000 ? 0
+          : t.bench === false ? 1 : 2;
+        for (const t of all) if (t.queuedAt === undefined) t.queuedAt = now;
+        all.sort((a, b) => group(a) - group(b) || (group(a) === 2 ? a.queuedAt - b.queuedAt : (b.lastActive || 0) - (a.lastActive || 0)));
         let waiting = 0;
         all.forEach((t, i) => {
-          if (i >= MAX_ON_SCREEN) { t.bench = true; waiting++; return; }
+          if (i >= MAX_ON_SCREEN) {
+            if (t.bench === false) t.queuedAt = now;
+            t.bench = true; waiting++; return;
+          }
           if (t.bench !== false) {
-            t.bench = false; t.enteredAt = now; t.shield = Math.max(t.shield || 0, 2);
+            t.bench = false; t.boosted = false; t.shield = Math.max(t.shield || 0, 2);
             t.x = 60 + Math.random() * Math.max(40, state.worldW - 120); t.y = randomY();
           }
         });
@@ -2303,6 +2305,10 @@
           victim.milestone = 0;
           victim.tier = 0;
           victim.burnT = 0; victim.slowT = 0; victim.trail = null;
+          if (state.waiting > 0 && victim.id !== state.titanId) {
+            victim.bench = true; victim.queuedAt = performance.now();
+            state.rosterDirty = true;
+          }
           victim.crownT = 0;
           for (const o of state.tokens.values()) {
             const dx = o.x - victim.x, dy = o.y - victim.y, d = Math.hypot(dx, dy) || 1;
@@ -2888,7 +2894,7 @@
           blit(bodySprite(t), t.x, t.y);
           if (t.id === state.titanId) blit(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
           const y = t.y + t.r + 4 + nameFont / 2;
-          const label = textSprite(Array.from(t.handle).slice(0, 10).join(''), nameFont, t.isBoss ? '#f5d0fe' : '#ffffff');
+          const label = textSprite(Array.from(t.handle).slice(0, state.tokens.size > 30 ? 8 : 10).join(''), nameFont, t.isBoss ? '#f5d0fe' : '#ffffff');
           t.labelHalf = label.w / 2;
           if (state.topIds.has(t.id) || t.hitFlash > 0) {
             ctx.fillStyle = 'rgba(7,4,13,0.72)';
@@ -2959,7 +2965,7 @@
         const waiting = state.waiting || 0;
         $('waitingInfo').classList.toggle('hidden', !waiting);
         $('hintRow').classList.toggle('hidden', waiting > 0);
-        setText('waitingInfo', `${waiting} waiting. Comment or tap ❤️ to jump in!`);
+        setText('waitingInfo', `${waiting} waiting. A KO lets the next in. Tap ❤️ to skip ahead!`);
         setText('supporters', `Top gifters: ${fans.map((f) => `${f.h} ${fmtNum(f.c)}`).join(', ')}`);
 
         const cutoff = performance.now() - 3000;
