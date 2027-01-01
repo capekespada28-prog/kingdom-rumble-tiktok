@@ -1431,6 +1431,8 @@
     /* phone-readable HUD (1 logical px = 2 px at 1080x1920) */
     header.hud-chrome { padding-top: var(--hud-top-offset); padding-bottom: 0; gap: var(--hud-gap); }
     #leaderChips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; overflow: hidden; padding-bottom: 0; }
+    #leaderChips { min-height: 25px; }  /* reserved, so the rows below do not jump */
+    .wish-bar :is(#packedHint, #waitingInfo, #hintRow, #koFeed, #chanceBanner) { max-width: 325px; }
     #leaderChips > div { min-width: 0; padding-left: 7px; padding-right: 7px; justify-content: center; }
     #leaderChips span { flex: none; }
     #leaderChips span:nth-child(2) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1485,10 +1487,10 @@
           </div>
         </div>
 
+        <div id="leaderChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
         <div id="packedHint" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-amber-100">Comment to join · !dash to charge · !find yourself</div>
         <div id="waitingInfo" class="hidden glass-pill rounded-lg px-2 py-1 text-center text-[13px] font-bold text-amber-200"></div>
-        <div id="hintRow" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-purple-100">Comment to join. Type <b class="text-amber-300">!dash</b> to charge, <b class="text-amber-300">!find</b> to spot yourself.</div>
-        <div id="leaderChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+        <div id="hintRow" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-purple-100">Comment to join. <b class="text-amber-300">!dash</b> charges, <b class="text-amber-300">!find</b> shows you.</div>
         <div id="koFeed" class="flex flex-col gap-1 items-start max-w-full"></div>
 
         <div id="chanceBanner" class="hidden chance-banner rounded-xl px-3 py-1.5 text-center">
@@ -1621,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.0';
+      const VERSION = 'v2.1';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -1636,9 +1638,9 @@
       // (host.html, or !do / !skip from the host's own account). No wish may make the sender stronger.
       // Keep this in step with host.html and with the wish names in LIVE Studio.
       const GIFT_RULES = {
-        weapon: { ids: [5655], names: ['rose'],         coins: 1,  label: 'Change weapon' },
-        drop:   { ids: [],     names: ['finger heart'], coins: 5,  label: 'Drop weapons', seconds: 15 },
-        grow:   { ids: [],     names: [],               coins: 10, label: 'Grow big', seconds: 20 }
+        spin:   { ids: [5655], names: ['rose'],         coins: 1,  label: 'Blade Spin', seconds: 10 },
+        shake:  { ids: [],     names: ['finger heart'], coins: 5,  label: 'Arena Shake', seconds: 3 },
+        grow:   { ids: [],     names: [],               coins: 10, label: 'Grow Big', seconds: 20 }
       };
       // giftId first, then giftName. A rule with no name yet matches its exact coin price.
       function resolveGiftRule(gift) {
@@ -1653,6 +1655,7 @@
       const HOST_USER = (URL_PARAMS.get('host') || '').replace(/^@/, '').toLowerCase();
       // LIVE Studio draws its wishes bar over this corner (logical px), so fighters stay out. ?bar=0 turns it off.
       const WISH_BAR = URL_PARAMS.get('bar') === '0' ? null : { left: 345, bottom: 445 };
+      document.getElementById('arenaFrame').classList.toggle('wish-bar', !!WISH_BAR);
       const PAUSE_SECONDS = 20;
       const HOST_WAIT = 120; // after the podium, wait this long for the host before starting anyway
       const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
@@ -1865,7 +1868,7 @@
       }
 
       function weaponHit(from, to) {
-        if (state.dropT > 0 || from.shield > 0 || to.shield > 0 || from.score <= 0) return;
+        if (from.shield > 0 || to.shield > 0 || from.score <= 0) return;
         const kind = from.isBoss ? '' : WEAPONS[from.tier || 0][1];
         if (kind === 'axe') {
           const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
@@ -1989,7 +1992,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|SHOWDOWN|^New (weapon|giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|SHOWDOWN|^(Blade spin|Arena shake|New giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2486,7 +2489,7 @@
 
       // ---- wishes: gifts wait here until the host decides ----
       const wishes = [];
-      const looks = new Map(); // userId -> weapon look, kept for the whole stream
+      const spins = new Map(); // userId -> seconds of fast blades left; a look only, blades never decide a hit
       const grows = new Map(); // userId -> seconds left as a giant
       let wishNo = 0;
       // Giant is a look only: drawn bigger, while HP, damage and the hit area (t.r) stay the same.
@@ -2510,16 +2513,15 @@
       }
 
       function grantWish(w) {
-        if (w.key === 'weapon') {
+        if (w.key === 'spin') {
           const t = state.tokens.get(w.userId);
-          const now = looks.get(w.userId) || WEAPONS[(t && t.tier) || 0][1];
-          const other = WEAPONS.map((x) => x[1]).filter((k) => k !== now);
-          looks.set(w.userId, other[Math.floor(Math.random() * other.length)]);
-          if (looks.size > 500) looks.delete(looks.keys().next().value);
-          if (t) { t.findPulse = 5; t.lookAt = performance.now(); addShockwave(t.x, t.y, t.r + 90, '#38bdf8'); }
-          announce(`New weapon look for ${w.who}!`);
-        } else if (w.key === 'drop') {
-          state.dropT = GIFT_RULES.drop.seconds;
+          spins.set(w.userId, GIFT_RULES.spin.seconds); // the time runs only while they are on screen
+          if (spins.size > 500) spins.delete(spins.keys().next().value);
+          if (t) { t.findPulse = 3; addShockwave(t.x, t.y, t.r + 90, '#38bdf8'); }
+          announce(`Blade spin: ${w.who}!`);
+        } else if (w.key === 'shake') {
+          state.quakeT = GIFT_RULES.shake.seconds; // moves the picture, never the fighters
+          announce('Arena shake!');
         } else if (w.key === 'grow') {
           grows.set(w.userId, GIFT_RULES.grow.seconds); // the time runs only while they are on screen
           if (grows.size > 500) grows.delete(grows.keys().next().value);
@@ -2546,7 +2548,7 @@
       function tellHost() {
         if (!hostChannel) return;
         hostChannel.postMessage({ from: 'game', build: IS_TEST ? 'TESTER' : 'LIVE', version: VERSION, wishes: wishes.slice(0, 30), total: wishes.length,
-          phase: state.phase, timeLeft: Math.ceil(state.timeLeft), players: state.tokens.size - (state.waiting || 0), waiting: state.waiting || 0, pauseT: Math.ceil(state.pauseT || 0),
+          phase: state.phase, timeLeft: Math.ceil(state.timeLeft), players: playerCount() - (state.waiting || 0), waiting: state.waiting || 0, pauseT: Math.ceil(state.pauseT || 0),
           boss: state.tokens.has('shadow_boss') ? 'fighting' : bossPending || bossWarn > 0 ? 'queued' : 'none',
           tikfinity: !!((state.ws && state.ws.readyState === 1) || (source && source.readyState === 1) || performance.now() - httpOkAt < 6000) });
       }
@@ -2560,8 +2562,7 @@
       }
       function hostBanner() {
         const el = $('hostBanner');
-        const text = state.pauseT > 0 ? `Chat break · ${Math.ceil(state.pauseT)}s`
-          : state.dropT > 0 ? `Weapons down! ${Math.ceil(state.dropT)}s` : '';
+        const text = state.pauseT > 0 ? `Chat break · ${Math.ceil(state.pauseT)}s` : '';
         el.classList.toggle('hidden', !text);
         if (text) setText('hostBanner', text);
       }
@@ -2634,6 +2635,8 @@
       function queueBoss() { if (!state.tokens.has('shadow_boss')) bossPending = true; }
       function resetBoss() { bossPending = false; bossWarn = 0; bossLeft = 0; bossHitters.clear(); }
 
+      const playerCount = () => state.tokens.size - (state.tokens.has('shadow_boss') ? 1 : 0);
+
       function spawnBoss() {
         if (state.tokens.has('shadow_boss') || state.phase !== 'PLAY') return;
         resetBoss();
@@ -2650,7 +2653,7 @@
       function manageBoss(elapsed) {
         if (SAFE_MODE && !hostActive()) { // the host calls raids; a timer does it only when no host window is open
           const mark = Math.floor((state.roundDuration - state.timeLeft) / BOSS_EVERY);
-          if (mark !== bossMark) { if (mark > bossMark) queueBoss(); bossMark = mark; }
+          if (mark !== bossMark) { if (mark > bossMark && playerCount() > 0) queueBoss(); bossMark = mark; }
         }
         const boss = state.tokens.get('shadow_boss');
         if (boss) {
@@ -2661,7 +2664,7 @@
         if (bossWarn > 0) {
           bossWarn -= elapsed;
           if (bossWarn <= 0) spawnBoss();
-        } else if (bossPending && state.roundDuration - state.timeLeft >= BOSS.notBeforeSec && state.timeLeft > BOSS.notInLastSec) {
+        } else if (bossPending && playerCount() > 0 && state.roundDuration - state.timeLeft >= BOSS.notBeforeSec && state.timeLeft > BOSS.notInLastSec) {
           bossPending = false;
           bossWarn = BOSS.warnSec;
           announce('Boss raid incoming! Get ready');
@@ -2852,6 +2855,7 @@
           t.vx *= damp;
           t.vy *= damp;
           if (t.spinBoost > 0) t.spinBoost = Math.max(0, t.spinBoost - dt * 14);
+          if (spins.has(t.id)) t.weaponAngle += 13 * dt;
           t.weaponAngle += (t.isBoss ? 2.4 : 1.7 + Math.min(t.tier, 3) * 0.45 + (t.spinBoost || 0)) * dt;
           if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt);
           if (t.pulse > 0) t.pulse = Math.max(0, t.pulse - dt * 2);
@@ -3076,14 +3080,18 @@
       }
 
       function drawOrbitWeapons(t) {
-        if (state.dropT > 0) return;
+        const spinning = spins.has(t.id);
         const base = t.isBoss ? 6 : WEAPONS[t.tier || 0][2];
         const busy = state.tokens.size > 10 && !t.isBoss;
         // crowd: one weapon each; top 3 and the Titan show up to four
-        const blades = !busy ? base : (state.topIds.has(t.id) || t.id === state.titanId) ? Math.min(base, 4) : 1;
+        const blades = spinning ? Math.min(4, Math.max(base, 3)) : !busy ? base : (state.topIds.has(t.id) || t.id === state.titanId) ? Math.min(base, 4) : 1;
         const orbitR = t.r + (t.tier >= 3 ? 13 : 8) * state.mobileScale;
         // !blade, !katana and !scythe pick a look only until the axe is earned
-        const img = weaponSprite((!t.isBoss && looks.get(t.id)) || (t.tier < 3 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss);
+        const img = weaponSprite((t.tier < 3 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss);
+        if (spinning) {
+          ring(t.x, t.y, orbitR, '#38bdf8', 10, 0.3);
+          ring(t.x, t.y, orbitR, '#e0f2fe', 3, 0.8);
+        }
         for (let i = 0; i < blades; i++) {
           const ang = t.weaponAngle + (Math.PI * 2 * i) / blades;
           ctx.save();
@@ -3118,7 +3126,7 @@
         const color = t.isBoss ? '#e879f9' : titan || top ? '#f5c84c'
           : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : 'rgba(255,255,255,0.4)';
         ring(t.x, t.y, r, color, titan || top || t.isBoss ? 3 : 1.5, 1);
-        if (top || titan || t.isBoss || performance.now() - (t.lookAt || -1e9) < 15000) drawOrbitWeapons(t);
+        if (top || titan || t.isBoss || spins.has(t.id)) drawOrbitWeapons(t);
         if (r >= 8) {
           const size = Math.round(Math.min(20, Math.max(9, r * 0.5)));
           blit(textSprite(fmtNum(t.score), size, '#ffffff'), t.x, t.y + r * 0.5);
@@ -3133,6 +3141,10 @@
         ctx.save();
         if (state.shakeTime > 0) {
           ctx.translate((Math.random() - 0.5) * state.shakeMag, (Math.random() - 0.5) * state.shakeMag);
+        }
+        if (state.quakeT > 0) {
+          const m = 12 * Math.min(1, state.quakeT), q = state.quakeT * 50;
+          ctx.translate(Math.sin(q) * m, Math.cos(q * 1.3) * m);
         }
         ctx.translate(0, arenaTop());
         ctx.scale(state.zoom, state.zoom);
@@ -3201,7 +3213,7 @@
       }
 
       function syncHUD() {
-        setText('participantCount', String(state.tokens.size));
+        setText('participantCount', String(playerCount()));
         setText('timerDisplay', fmtClock(ENDLESS ? state.uptime : state.timeLeft));
         setText('statRounds', String(state.stats.rounds));
         setText('statEvents', String(state.stats.totalEvents));
@@ -3361,8 +3373,8 @@
           const t = leader(), id = t ? t.id : 'gifter';
           enqueueEvent({ event: 'gift', data: { uniqueId: id, nickname: t ? t.handle : id, giftName, diamondCount, repeatCount, giftType: 1, repeatEnd: true } });
         };
-        add('Wish: weapon', gift('Rose', 1, 1));
-        add('Wish: drop', gift('Finger Heart', 5, 1));
+        add('Wish: spin', gift('Rose', 1, 1));
+        add('Wish: shake', gift('Finger Heart', 5, 1));
         add('Wish: grow', gift('Third gift', 10, 1));
         add('Other gift', gift('Doughnut', 30, 1));
         add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
@@ -3572,11 +3584,15 @@
           requestAnimationFrame(tick);
           return;
         }
-        if (state.dropT > 0) state.dropT = Math.max(0, state.dropT - elapsed);
-        for (const [id, left] of grows) {
+        if (state.quakeT > 0) {
+          const before = Math.ceil(state.quakeT * 3);
+          state.quakeT = Math.max(0, state.quakeT - elapsed);
+          if (Math.ceil(state.quakeT * 3) < before) addShockwave(Math.random() * state.worldW, Math.random() * state.worldH, 150, '#f5c84c');
+        }
+        for (const timers of [grows, spins]) for (const [id, left] of timers) {
           const t = state.tokens.get(id);
           if (!t || t.bench) continue; // waits for them to be on screen
-          if (left > elapsed) grows.set(id, left - elapsed); else grows.delete(id);
+          if (left > elapsed) timers.set(id, left - elapsed); else timers.delete(id);
         }
         hostBanner();
         if (!ENDLESS && !state.timerPaused) {
