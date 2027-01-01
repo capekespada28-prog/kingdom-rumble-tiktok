@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.8.1';
+      const VERSION = 'v2.8.2';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
@@ -2897,8 +2897,8 @@
         // room for orbiting blades (r + 24) and for the name under the bubble
         const clampToken = (t) => {
           const r = t.r * giantScale(t);
-          const side = state.packed ? r + 1 : Math.max(r + 24, t.labelHalf || 0);
-          const reach = state.packed ? r + 1 : r + 24;
+          const side = state.packed ? r + 1 : Math.max(r + 24 * weaponScale(r), t.labelHalf || 0);
+          const reach = state.packed ? r + 1 : r + 24 * weaponScale(r);
           const below = state.packed ? 1 : 48;
           if (t.x - side < minX) { t.x = minX + side; t.vx = Math.abs(t.vx) * 0.85; }
           if (t.x + side > maxX) { t.x = maxX - side; t.vx = -Math.abs(t.vx) * 0.85; }
@@ -3092,7 +3092,10 @@
         });
       }
 
-      function weaponSprite(style, boss) {
+      // weapons grow and shrink with their fighter. A look only: hits depend on the bubble, never on the weapon
+      const weaponScale = (r) => Math.min(2.2, Math.max(0.6, r / (state.packed ? 42 : 26)));
+      function weaponSprite(style, boss, scale) {
+        const res = Math.ceil(view.k * scale * 4 - 0.05) / 4; // painted big enough to stay sharp
         return sprite(`w|${style}|${boss}`, 44, 44, (g) => {
           const s = state.mobileScale;
           g.translate(22, 22); g.scale(s, s);
@@ -3137,7 +3140,7 @@
             g.fillStyle = '#bae6fd';
             g.beginPath(); g.moveTo(0, -8); g.lineTo(3.5, 2); g.lineTo(0, 6); g.lineTo(-3.5, 2); g.closePath(); g.fill();
           }
-        });
+        }, res);
       }
 
       // round photo (or initials) painted for the size on screen. Sizes go in small steps, always rounded up,
@@ -3200,9 +3203,10 @@
         const busy = state.tokens.size > 10 && !t.isBoss;
         // over 10 players: two weapons each, one in crowd mode; top 3 and the Titan show up to four
         const blades = spinning ? Math.min(4, Math.max(base, 3)) : !busy ? base : (state.topIds.has(t.id) || t.id === state.titanId) ? Math.min(base, 4) : state.packed ? 1 : Math.min(base, 2);
-        const orbitR = t.r + (t.tier >= 4 ? 13 : 8) * state.mobileScale;
+        const size = weaponScale(t.r);
+        const orbitR = t.r + (t.tier >= 4 ? 13 : 8) * state.mobileScale * size;
         // !blade, !katana and !scythe pick a look only until the axe is earned
-        const img = weaponSprite((t.tier < 4 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss);
+        const img = weaponSprite((t.tier < 4 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss, size);
         if (spinning) {
           ring(t.x, t.y, orbitR, '#38bdf8', 10, 0.3);
           ring(t.x, t.y, orbitR, '#e0f2fe', 3, 0.8);
@@ -3212,7 +3216,7 @@
           ctx.save();
           ctx.translate(t.x + Math.cos(ang) * orbitR, t.y + Math.sin(ang) * orbitR);
           ctx.rotate(ang + Math.PI * 0.5);
-          if (state.packed && !t.isBoss) ctx.scale(0.7, 0.7);
+          ctx.scale(size, size);
           blit(img, 0, 0);
           ctx.restore();
         }
@@ -3233,12 +3237,16 @@
           : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : WEAPONS[t.tier || 0][4] || 'rgba(255,255,255,0.4)'; // the ring is the aura in a crowd
         ring(t.x, t.y, r, color, titan || top || t.isBoss || t.tier > 0 ? 3 : 1.5, 1);
         if (top || titan || t.isBoss || t.tier > 0 || spins.has(t.id)) drawOrbitWeapons(t);
+        if (t.isBoss) raidArc(t);
+      }
+      // crowd numbers and names go on after every fighter, so big weapons never cover them
+      function drawPackedText(t) {
+        const r = t.r, top = state.topIds.has(t.id), titan = t.id === state.titanId;
         if (r >= 8) {
           const size = Math.round(Math.min(20, Math.max(9, r * 0.5)));
           blitText(textSprite(t.isBoss ? raidText(t) : fmtNum(t.score), t.isBoss ? 14 : size, '#ffffff'), t.x, t.y + r * 0.5);
           if (top || titan) blitText(textSprite(Array.from(t.handle).slice(0, 8).join(''), 13, '#fde68a'), t.x, t.y - r * 0.35);
         }
-        if (t.isBoss) raidArc(t);
         if (t.isBoss) blitText(textSprite(t.handle, 17, '#f5d0fe'), t.x, t.y - r * 0.55);
         if (titan) blitText(textSprite('👑', 20, '#fde68a'), t.x, t.y - r - 4);
         if (t.findPulse > 0) ring(t.x, t.y, r + 8, '#38bdf8', 4, t.findPulse);
@@ -3299,6 +3307,7 @@
         const giants = [];
         for (const t of tokens) if (grows.has(t.id)) giants.push(t); else drawFighter(t);
         for (const t of giants) { const r = t.r; t.r = r * giantScale(t); drawFighter(t); t.r = r; }
+        if (state.packed) for (const t of tokens) { const r = t.r; t.r = r * giantScale(t); drawPackedText(t); t.r = r; }
 
         for (const z of state.bolts) {
           ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4;
