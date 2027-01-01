@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.9.1';
+      const VERSION = 'v2.9.2';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
@@ -1806,6 +1806,58 @@
       function sfxChance() {
         playTone(440, 880, 0.22, 'triangle', 0.2);
         setTimeout(() => playTone(660, 1320, 0.28, 'triangle', 0.2), 140);
+      }
+
+      // ---- gift sounds. Each gift has its own short tune when it arrives, and a wish has a second sound when the host
+      // approves it. All are about the same length and volume: an expensive gift must not sound like a bigger reward.
+      // A note is [start seconds, from Hz, to Hz, length, wave, volume]. ?giftsfx=0 turns the arrival tunes off.
+      const GIFT_TUNES_ON = URL_PARAMS.get('giftsfx') !== '0';
+      const GIFT_TUNES = {
+        spin:  [[0, 784, 790, 0.14, 'triangle', 0.5], [0.1, 1047, 1055, 0.14, 'triangle', 0.5], [0.2, 1568, 1580, 0.3, 'sine', 0.5]],
+        shake: [[0, 196, 190, 0.16, 'triangle', 0.6], [0.14, 196, 190, 0.16, 'triangle', 0.6], [0.28, 392, 380, 0.26, 'triangle', 0.5]],
+        grow:  [[0, 262, 524, 0.28, 'triangle', 0.5], [0.24, 524, 1048, 0.3, 'triangle', 0.5]]
+      };
+      const EFFECT_TUNES = {
+        spin:   [[0, 300, 1500, 0.2, 'sawtooth', 0.22], [0.16, 400, 1900, 0.2, 'sawtooth', 0.22], [0.32, 500, 2300, 0.28, 'sawtooth', 0.2]],
+        shake:  [[0, 90, 40, 0.5, 'sawtooth', 0.55], [0.3, 75, 35, 0.6, 'sawtooth', 0.5]],
+        grow:   [[0, 110, 440, 0.55, 'sawtooth', 0.35], [0.4, 440, 660, 0.35, 'triangle', 0.45]],
+        thanks: [[0, 659, 659, 0.18, 'sine', 0.45], [0.14, 988, 988, 0.35, 'sine', 0.45]]
+      };
+      // any other gift: a tune made from its name, so the same gift always sounds the same
+      function tuneFor(key, gift) {
+        if (GIFT_TUNES[key]) return GIFT_TUNES[key];
+        let h = 7;
+        for (const ch of String(gift || 'gift').trim().toLowerCase()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+        const scale = [523, 587, 659, 784, 880, 1047, 1175, 1319], wave = ['triangle', 'sine'][h % 2];
+        return [0, 1, 2].map((i) => { const f = scale[(h >>> (3 + i * 5)) % 8]; return [i * 0.13, f, f, i === 2 ? 0.28 : 0.15, wave, 0.5]; });
+      }
+      // Gift tunes don't share the fight sounds' voice limit, so a busy fight can't mute them. Tunes wait for each other
+      // instead of overlapping; in a flood, anything that would start more than 4 seconds late is left out.
+      let tunesUntil = 0;
+      function playTune(notes) {
+        let ac = null;
+        try { ac = getAudioCtx(); } catch (_) {}
+        if (!ac || state.audio.volume <= 0) return;
+        if (ac.state !== 'running') { // still starting up; don't save tunes for much later
+          const asked = Date.now();
+          ac.resume().then(() => { if (Date.now() - asked < 1500 && ac.state === 'running') playTune(notes); }).catch(() => {});
+          return;
+        }
+        const at = Math.max(ac.currentTime + 0.02, tunesUntil);
+        if (at - ac.currentTime > 4) return;
+        tunesUntil = at + Math.max(...notes.map((n) => n[0] + n[3])) + 0.1;
+        for (const [start, from, to, len, wave, vol] of notes) {
+          const osc = ac.createOscillator(), gain = ac.createGain(), t = at + start;
+          osc.type = wave;
+          osc.frequency.setValueAtTime(from, t);
+          osc.frequency.exponentialRampToValueAtTime(to, t + len);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.exponentialRampToValueAtTime(Math.max(0.002, vol * state.audio.volume), t + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + len);
+          osc.connect(gain); gain.connect(ac.destination);
+          osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+          osc.start(t); osc.stop(t + len + 0.02);
+        }
       }
 
       function sanitizeHandle(name) {
@@ -2578,11 +2630,13 @@
         wishes.push({ no: ++wishNo, key: rule.key, label: rule.label, userId, who: sanitizeHandle(ev.handle || ev.nickname || userId),
           gift: String(ev.giftName || 'Gift').slice(0, 40), giftId: Number(ev.giftId) || 0, count });
         if (wishes.length > 100) wishes.shift();
+        if (GIFT_TUNES_ON) playTune(tuneFor(rule.key, ev.giftName || ev.giftId)); // a sound only: the wish still waits for the host
         setText('lastGift', `Last gift: ${ev.giftName || 'no name'} (ID ${ev.giftId || '?'}) x${count} → ${rule.label}, by ${rule.by}`);
         tellHost();
       }
 
       function grantWish(w) {
+        playTune(EFFECT_TUNES[w.key] || EFFECT_TUNES.thanks);
         if (w.key === 'spin') {
           const t = state.tokens.get(w.userId);
           spins.set(w.userId, GIFT_RULES.spin.seconds); // the time runs only while they are on screen
@@ -2604,6 +2658,7 @@
       function sayThanks(w) {
         if (state.phase === 'ROUND_END') { thanksLater.push(w); return; } // the winners screen would hide it
         announce(`Thank you, ${w.who}!`);
+        playTune(EFFECT_TUNES.thanks);
         const t = state.tokens.get(w.userId);
         if (t && !t.bench) { t.findPulse = 3; addShockwave(t.x, t.y, t.r + 90, '#fb7185'); }
       }
@@ -3592,6 +3647,7 @@
         add('Wish: shake', gift('Finger Heart', 5, 1));
         add('Wish: grow', gift('Third gift', 10, 1));
         add('Other gift', gift('Doughnut', 30, 1));
+        ['Perfume', 'Little Crown', 'Boxing Gloves'].forEach((g) => add(`Gift: ${g}`, gift(g, 20, 1)));
         add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
         add('Show all weapons', () => {
           const list = Array.from(state.tokens.values()).filter((t) => !t.isBoss);

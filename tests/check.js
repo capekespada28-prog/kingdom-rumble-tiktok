@@ -59,6 +59,22 @@ const SMALL = [2700, 725, 275, 122];
       const b = hp('a'); tap('a', 3000); pump(0.1); const big = hp('a') - b;
       const c = hp('a'); for (let i = 0; i < 20; i++) { tap('a', 50000); pump(0.05); } const huge = hp('a') - c; // no cap on taps or HP
       return [[...seen].sort().join() === '1,2,3,4,5' && big > 8500 && big < 9500 && huge > 2.99e6 && huge < 3.01e6, `one tap: ${[...seen].sort().join()}; 3,000 taps: ${big} HP; 1,000,000 taps: ${huge} HP`]; })),
+    check('each gift has its own sound', async (p) => {
+      await p.addInitScript(() => { // a stand-in audio card that writes down every note
+        window.notes = [];
+        const param = (on) => ({ setValueAtTime: (v) => on && on(v), exponentialRampToValueAtTime() {} });
+        window.AudioContext = class { constructor() { this.state = 'running'; this.destination = {}; } get currentTime() { return performance.now() / 1000; } resume() { return Promise.resolve(); }
+          createOscillator() { const o = { connect() {}, disconnect() {}, stop() {}, start: (t) => notes.push([Math.round(o.f), t]) }; o.frequency = param((v) => { o.f = v; }); return o; }
+          createGain() { return { gain: param(), connect() {}, disconnect() {} }; } };
+      });
+      await p.reload();
+      return p.evaluate(() => {
+        pump(1); const heard = (run) => { pump(6); notes.length = 0; run(); pump(0.1); return notes.map((n) => n[0]).join('-'); };
+        const names = ['Rose', 'Finger Heart', 'Doughnut', 'Perfume', 'Little Crown', 'Boxing Gloves'], tunes = names.map((g) => heard(() => gift('x', g, 7)));
+        const again = heard(() => gift('y', 'Doughnut', 7)) === tunes[2];
+        const waiting = __g.wishes().length, effect = heard(() => say('me', '!do'));
+        pump(6); notes.length = 0; for (let i = 0; i < 60; i++) gift('z', 'Rose', 1); pump(0.5); const flood = notes.length / 3;
+        return [new Set(tunes).size === 6 && !tunes.includes('') && again && waiting === 7 && !!effect && flood >= 3 && flood <= 12, `${new Set(tunes).size} of 6 tunes differ, approval sound ${effect}, 60 roses at once play ${flood} tunes`]; }); }),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {
