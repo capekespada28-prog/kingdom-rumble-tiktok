@@ -48,6 +48,16 @@ const SMALL = [2700, 725, 275, 122];
   });
 
   await Promise.all([
+    ...(file === 'test.html' ? [check('tester panel follows live rules', async (p) => {
+      await p.goto(`file://${dir}/${file}`);
+      return p.evaluate(() => {
+        pump(1); const all = () => [...document.querySelectorAll('#bridgePanel .grid button')], press = (t) => { all().find((b) => b.textContent.startsWith(t)).click(); pump(0.1); };
+        press('+10 comment'); const bots = [...__g.s.tokens.values()].filter((t) => t.isBot).length, start = hp('viewer1');
+        const top = [...__g.s.tokens.values()].sort((a, b) => b.score - a.score)[0], b = top.score; press('Leader taps x15'); const got = top.score - b;
+        press('Rose'); const waiting = __g.wishes().length; press('!do');
+        const names = all().map((x) => x.textContent); all().forEach((x) => { x.click(); pump(0.2); });
+        return [bots === 0 && start === 100 && got >= 15 && got <= 75 && waiting === 1 && !names.some((x) => /Chance|Burst|Clash/.test(x)), `${names.length} buttons, joins with ${start} HP, 15 taps = ${got} HP`]; }); })]
+      : [check('live page has no fake viewers or gifts', async (p) => { await p.goto(`file://${dir}/${file}`); return p.evaluate(() => { pump(1); const t = [...document.querySelectorAll('button')].map((b) => b.textContent).join(); return [!/comment|taps x|Rose|Burst|Chance/.test(t), 'buttons checked']; }); })]),
     tapGain(6, SMALL, 0), tapGain(6, SMALL, 4), tapGain(43, BIG, 0), tapGain(43, BIG, 1),
     check('gifts and follows give nothing', (p) => p.evaluate(() => {
       say('a', 'hi'); pump(1); const b = hp('a'); gift('a', 'Rose', 1); gift('a', 'Lion', 30000); __g.enq({ event: 'follow', data: { uniqueId: 'z' } }); __g.enq({ event: 'member', data: { uniqueId: 'y' } }); pump(1);

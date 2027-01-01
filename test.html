@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.9.3';
+      const VERSION = 'v2.9.4';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
@@ -1634,9 +1634,9 @@
         tapGuard: 4, tapDamage: 0.3, // for 4s after tapping, clashes take only 30%, so taps show up as HP
         dashSeconds: 0.7, dashSpeed: 340 };
       const IS_TEST = /test\.html$/i.test(window.location.pathname);
-      // SANDBOX: test.html without ?mode=live. Everything else is SAFE, always: only comments join,
-      // no bots or fake crowd, and gifts get a thank-you but no effect. ?safe=1 previews safe rules with the Bridge.
-      const SANDBOX = IS_TEST && !IS_LIVE_MODE && URL_PARAMS.get('safe') !== '1';
+      // Everything is SAFE: only comments and 10 taps join, no bots, and gifts never act by themselves. The tester follows
+      // the same rules as the live game. SANDBOX (old free-for-all rules with bots) needs test.html?sandbox=1.
+      const SANDBOX = IS_TEST && !IS_LIVE_MODE && URL_PARAMS.get('sandbox') === '1';
       const SAFE_MODE = !SANDBOX, BOSS_EVERY = 240;
       const SUFFIX = IS_TEST ? '_test' : ''; // tester never touches live saves
 
@@ -3626,43 +3626,76 @@
       // extra buttons that exist only in test.html
       function setupTester() {
         document.getElementById('versionTag').textContent = SANDBOX ? `${VERSION} SANDBOX` : IS_TEST ? `${VERSION} TEST` : VERSION;
-        const join = document.getElementById('simJoinBtn');
+        const $id = (id) => document.getElementById(id);
+        if (!SANDBOX) ['chanceBtn', 'simChanceBtn'].forEach((id) => $id(id).remove()); // not part of the live game
         if (!IS_TEST) { // the live file keeps host controls but nothing that fakes viewers or gifts
-          ['simJoinBtn', 'simGiftBtn', 'simClashBtn', 'autoCrowdBtn'].forEach((id) => document.getElementById(id).remove());
-          document.getElementById('jsonPayloadInput').closest('section').remove();
+          ['simJoinBtn', 'simGiftBtn', 'simClashBtn', 'autoCrowdBtn'].forEach((id) => $id(id).remove());
+          $id('jsonPayloadInput').closest('section').remove();
           return;
         }
+        // the panel mirrors the live game: each group is something viewers or the host can really do
+        const grid = $id('simJoinBtn').parentElement, look = $id('simJoinBtn').className, auto = $id('autoCrowdBtn');
+        const keep = [auto, $id('runSelfTestBtn'), $id('resetRoundBtn')];
+        if (!SANDBOX) ['simJoinBtn', 'simGiftBtn', 'simClashBtn', 'simBossBtn'].forEach((id) => $id(id).remove());
+        grid.previousElementSibling.textContent = SANDBOX ? 'Old sandbox rules' : `Same rules as live ${VERSION}`;
+        const COLORS = { viewers: '#6d28d9', taps: '#be185d', gifts: '#b45309', host: '#0f766e', tools: '#334155' };
+        let color = '';
+        const group = (title, note, key) => {
+          const d = document.createElement('div');
+          d.style.cssText = 'grid-column:1/-1;margin-top:8px;font-size:11px;font-weight:800;color:#fde68a';
+          d.textContent = title;
+          const small = document.createElement('div');
+          small.style.cssText = 'font-size:10px;font-weight:600;color:#c4b5d8'; small.textContent = note;
+          d.appendChild(small); grid.appendChild(d); color = COLORS[key];
+        };
         const add = (label, run) => {
           const b = document.createElement('button');
-          b.type = 'button'; b.className = join.className; b.textContent = label;
+          b.type = 'button'; b.className = look; b.style.background = color; b.textContent = label;
           b.addEventListener('click', run);
-          join.parentElement.appendChild(b);
+          grid.appendChild(b);
         };
+        const fighters = () => Array.from(state.tokens.values()).filter((t) => !t.isBoss && !t.isBot && !t.bench);
+        const any = () => { const f = fighters(); return f[Math.floor(Math.random() * f.length)]; };
+        const needOne = (t) => { if (!t) showToast('Add some viewers first'); return t; };
+        const tap = (t, count) => { if (needOne(t)) enqueueEvent({ type: 'like', userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, count }); };
+        const chat = (t, message) => { if (needOne(t)) enqueueEvent({ type: 'chat', userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, message }); };
         let n = 0;
-        add('+50 viewers', () => { for (let i = 0; i < 50; i++) { const id = `tester${++n}`; enqueueEvent({ type: 'chat', userId: id, handle: id }); } });
-        const gift = (giftName, diamondCount, repeatCount) => () => {
-          const t = leader(), id = t ? t.id : 'gifter';
-          enqueueEvent({ event: 'gift', data: { uniqueId: id, nickname: t ? t.handle : id, giftName, diamondCount, repeatCount, giftType: 1, repeatEnd: true } });
+        const join = (many) => () => { for (let i = 0; i < many; i++) { const id = `viewer${++n}`; enqueueEvent({ type: 'chat', userId: id, handle: id, message: 'join' }); } };
+        const gift = (giftName, diamondCount) => () => {
+          const t = any(), id = t ? t.id : 'gifter';
+          enqueueEvent({ event: 'gift', data: { uniqueId: id, nickname: t ? t.handle : id, giftName, diamondCount, repeatCount: 1, giftType: 1, repeatEnd: true } });
+          showToast(`${giftName}: waiting for the host (${wishes.length + 1})`);
         };
-        add('Wish: spin', gift('Rose', 1, 1));
-        add('Wish: shake', gift('Finger Heart', 5, 1));
-        add('Wish: grow', gift('Third gift', 10, 1));
-        add('Other gift', gift('Doughnut', 30, 1));
-        ['Perfume', 'Little Crown', 'Boxing Gloves'].forEach((g) => add(`Gift: ${g}`, gift(g, 20, 1)));
-        add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
-        add('Show all weapons', () => {
-          const list = Array.from(state.tokens.values()).filter((t) => !t.isBoss);
-          WEAPONS.forEach((w, i) => { if (list[i]) list[i].score = w[0] + 100; });
+        const host = (cmd) => () => {
+          const first = wishes[0];
+          hostCommand(cmd);
+          if (['do', 'skip'].includes(cmd)) showToast(first ? `!${cmd}: ${first.who}, ${first.label}` : 'No gifts waiting');
+        };
+
+        group('Viewers', 'Join with any comment or 10 taps', 'viewers');
+        add('+1 comment', join(1)); add('+10 comments', join(10)); add('+50 comments', join(50));
+        add('New viewer taps x10', () => { const id = `tapper${++n}`; enqueueEvent({ type: 'like', userId: id, handle: id, count: 10 }); });
+        add('!dash', () => chat(any(), '!dash')); add('!find', () => chat(any(), '!find'));
+        group('Taps', `${TAP_HP[0]} to ${TAP_HP[1]} HP each, no limit, double in the last ${SHOWDOWN_SECONDS}s`, 'taps');
+        add('Leader taps x15', () => tap(leader(), 15)); add('Smallest taps x15', () => tap(fighters().sort((a, b) => a.score - b.score)[0], 15));
+        add('Everyone taps x15', () => fighters().forEach((t) => tap(t, 15))); add('Leader taps x1000', () => tap(leader(), 1000));
+        group('Gifts', 'Plays a tune, then waits for the host. Never gives HP', 'gifts');
+        add(`Rose: ${GIFT_RULES.spin.label}`, gift('Rose', 1)); add(`Finger Heart: ${GIFT_RULES.shake.label}`, gift('Finger Heart', 5));
+        add(`Third wish: ${GIFT_RULES.grow.label}`, gift('Third gift', GIFT_RULES.grow.coins));
+        ['Doughnut', 'Perfume', 'Little Crown', 'Boxing Gloves'].forEach((g) => add(`${g}: thanks`, gift(g, 30)));
+        group('Host commands', 'The same as typing them in your LIVE chat', 'host');
+        add('!do', host('do')); add('!skip', host('skip')); add('!thank', host('thank')); add('!boss', () => {
+          hostCommand('boss');
+          const wait = BOSS.notBeforeSec - (state.roundDuration - state.timeLeft);
+          showToast(state.phase !== 'PLAY' ? 'No raid on the winners screen' : wait > 0 ? `Raid queued: starts ${Math.ceil(wait / 60)} min into the round` : 'Raid queued');
         });
-        add('Taps: new viewer x10', () => { const id = 'tapper_' + Math.floor(Math.random() * 1e4); enqueueEvent({ type: 'like', userId: id, handle: id, count: 10 }); });
-        add('Taps: leader x15', () => { const t = leader(); if (t) enqueueEvent({ type: 'like', userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, count: 15 }); });
-        add('Host: do it', () => hostCommand('do'));
-        add('Host: thank', () => hostCommand('thank'));
-        add('Host: skip', () => hostCommand('skip'));
-        add('Host: pause', () => hostCommand('pause'));
-        add('Host: next round', () => hostCommand('next'));
-        add('Boss raid now', () => { spawnBoss(); const b = state.tokens.get('shadow_boss'), s = raidScale(); if (b) showToast(`${s.players} fighters, average ${fmtNum(s.avgHp)} HP: boss ${fmtNum(b.raidMax)} HP`); });
+        add('!pause', host('pause')); add('!resume', host('resume')); add('!next', host('next'));
+        group('Test shortcuts', 'Only here, not in the live game', 'tools');
+        add('Boss raid now', () => { spawnBoss(); const b = state.tokens.get('shadow_boss'), sc = raidScale(); if (b) showToast(`${sc.players} fighters, average ${fmtNum(sc.avgHp)} HP: boss ${fmtNum(b.raidMax)} HP`); });
+        add('Show all weapons', () => { const list = fighters(); WEAPONS.forEach((w, i) => { if (list[i]) list[i].score = w[0] + 100; }); });
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
+        add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
+        keep.forEach((b) => grid.appendChild(b));
       }
 
       if ('BroadcastChannel' in window) {
