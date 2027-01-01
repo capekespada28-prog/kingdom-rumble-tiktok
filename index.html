@@ -97,13 +97,13 @@
       transition: opacity 0.2s ease, transform 0.2s ease;
     }
 
-    /* Custom subtle scrollbar inside bridge drawer */
-    .bridge-scroll::-webkit-scrollbar {
-      width: 6px;
+    /* Hide scrollbar cleanly on horizontal leader strip */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
     }
-    .bridge-scroll::-webkit-scrollbar-thumb {
-      background: rgba(245, 200, 76, 0.35);
-      border-radius: 9999px;
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
     }
   </style>
 </head>
