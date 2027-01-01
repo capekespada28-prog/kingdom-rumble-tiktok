@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const mark = '      let audioCtx = null;';
 if (html.split(mark).length !== 2) throw new Error('hook line not found in ' + file);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
-fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), careers: () => careers, level: (id) => levelOf(careers[id]), title: (id) => titleOf(careers[id]), perks: () => ({ guard: guards.size, spin: spins.size, power: (id) => bladePower(state.tokens.get(id) || { id }) }) };\n${mark}`));
+fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), careers: () => careers, level: (id) => levelOf(careers[id]), title: (id) => titleOf(careers[id]), effects: (id) => ({ spin: spins.has(id), shake: state.quakeT > 0, grow: grows.has(id) }), perks: () => ({ guard: guards.size, spin: spins.size, power: (id) => bladePower(state.tokens.get(id) || { id }) }) };\n${mark}`));
 
 const clock = () => {
   let T = 1000, q = [];
@@ -185,6 +185,28 @@ const SMALL = [2700, 725, 275, 122];
       const all = 'u1:spin,u1:spin,u2:spin,u0:thanks', good = q ? r.at5 === 'u2:spin,u0:thanks' && r.at10 === 'u0:thanks' : r.at5 === all && r.at10 === all;
       return [r.at0 === all && good && r.podium.endsWith('u0:spin') && r.phase === 'ROUND_END' && r.gain === 0 && r.perk === 1, JSON.stringify(r)]; })),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
+    ...[['in a small game', 5], ['in a crowd', 45], ['during a boss raid', 8, 'boss'], ['during a chat break', 5, 'pause'], ['on the winners screen', 5, 'podium'], ['with a second host', 5, 'second']].map(([word, n, when]) =>
+      check(`host !dash starts each gift's effect ${word}`, async (p) => {
+        await p.evaluate(([n, when]) => { fill(n); if (when === 'boss') { __g.boss(); pump(0.5); } if (when === 'pause') { say('me', '!pause'); pump(0.5); } }, [n, when]); await p.waitForTimeout(9500);
+        const out = [];
+        for (const [name, coins, key] of [['Rose', 1, 'spin'], ['Finger Heart', 5, 'shake'], ['Ten Coin Gift', 10, 'grow'], ['Doughnut', 30, 'thanks'], ['Lion', 29999, 'thanks']]) {
+          const r = await p.evaluate(([name, coins, key, when]) => {
+            const s = __g.s, id = { spin: 'u1', shake: 'u2', grow: 'u3', thanks: 'u4' }[key], text = document.getElementById('welcome');
+            const send = (end, count) => __g.enq({ event: 'gift', data: { uniqueId: id, nickname: id, giftName: name, diamondCount: coins, repeatCount: count, giftType: 1, repeatEnd: end, msgId: Math.random() + id } });
+            if (when === 'podium') { s.timeLeft = 0.2; pump(1); }
+            send(false, 1); send(false, 2); send(true, 3); pump(0.3);
+            const waiting = __g.wishes().length, early = __g.effects(id)[key] || false;
+            say('u0', '!dash'); pump(0.2); const viewer = __g.wishes().length;
+            say(when === 'second' ? 'other' : 'me', '!dash'); pump(0.3);
+            for (let i = 0; when === 'podium' && i < 150 && __g.wishes().length; i++) pump(0.1); // it waits for the next round
+            return { waiting, early, viewer, left: __g.wishes().length, on: key === 'thanks' ? null : __g.effects(id)[key] };
+          }, [name, coins, key, when]);
+          let banner = ''; for (let i = 0; i < 40 && !(banner = await p.evaluate((w) => { const t = document.getElementById('welcome').textContent; return t.startsWith(w) ? t : ''; }, { spin: 'Blade spin: u1', shake: 'Arena shake', grow: 'New giant: u3', thanks: 'Thank you, u4' }[key])); i++) await p.waitForTimeout(150);
+          if (key === 'thanks') { r.on = !!banner; await p.waitForTimeout(3700); }
+          out.push([name, r.waiting === 1 && !r.early && r.viewer === 1 && r.left === 0 && r.on && !!banner, r.on && banner ? '' : JSON.stringify(r)]);
+        }
+        return [out.every((o) => o[1]), out.map((o) => `${o[0]} ${o[1] ? 'ok' : 'NO ' + o[2]}`).join(', ')];
+      }, undefined, when === 'second' ? 'me,other' : undefined)),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {
       const won = await avg(p, 5, ([k, v]) => { fill(k, v); __g.boss(); const b = __g.s.tokens.get('shadow_boss'); for (let t = 0; t < 62 && __g.s.tokens.has('shadow_boss'); t++) pump(1); return b.score <= 0 ? 100 : 0; }, [n, h]);
