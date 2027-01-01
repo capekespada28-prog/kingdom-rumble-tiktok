@@ -127,6 +127,10 @@ const SMALL = [2700, 725, 275, 122];
       say('solo', 'hi'); pump(1); const s = __g.s, out = [];
       for (const left of [800, 500, 200]) { s.timeLeft = left; pump(0.1); const a = hp('solo'); tap('solo', 20000); pump(0.2); out.push((hp('solo') - a) / 20000); [...s.tokens.values()].filter((t) => t.isBoss).forEach((t) => s.tokens.delete(t.id)); }
       return [Math.abs(out[0] - 3) < 0.1 && Math.abs(out[1] - 3.75) < 0.1 && Math.abs(out[2] - 4.5) < 0.1, `average HP per tap: ${out.map((v) => v.toFixed(2)).join(', ')}`]; })),
+    check('a beaten boss shows the hero and the real reward', (p) => p.evaluate(() => {
+      fill(8); const s = __g.s; __g.boss(); const b = s.tokens.get('shadow_boss'); b.score = 1; let i = 0; while (s.tokens.has('shadow_boss') && i++ < 900) pump(1 / 60);
+      const feed = JSON.stringify(s.koFeed), text = document.body.textContent; pump(2);
+      return [feed.includes('SHADOW BOSS (+800)') && !feed.includes('(+0)') && !s.tokens.has('shadow_boss'), feed.slice(0, 120)]; })),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {
