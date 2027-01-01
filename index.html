@@ -1466,6 +1466,8 @@
           <div class="glass-pill rounded-full px-3.5 py-1.5 flex items-center gap-2 pointer-events-auto">
             <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]"></span>
             <span class="text-[13px] font-extrabold tracking-widest uppercase text-amber-200">Kingdom</span>
+            <span id="versionTag" style="font-size:9px;opacity:.6"></span>
+            <span id="offlineTag" style="display:none;font-size:11px;font-weight:800;color:#fca5a5">No TikFinity</span>
             <span id="participantCount" class="text-xs font-bold px-2 py-0.5 rounded-full bg-purple-900/80 text-purple-100 border border-purple-400/30">0</span>
           </div>
 
@@ -1560,9 +1562,9 @@
               <button id="koModeBtn" type="button" class="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold bg-purple-700/80 border border-amber-300/30 text-amber-100">KO: Respawn</button>
             </div>
             <div class="grid grid-cols-3 gap-2 text-[10px] text-purple-100">
-              <label class="flex flex-col gap-1"><span>Dmg Mult</span><input id="dmgMultInput" type="number" step="0.1" min="0.1" max="5" value="0.4" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" /></label>
+              <label class="flex flex-col gap-1"><span>Dmg Mult</span><input id="dmgMultInput" type="number" step="0.1" min="0.1" max="5" value="0.6" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" /></label>
               <label class="flex flex-col gap-1"><span>Steal %</span><input id="stealPctInput" type="number" step="5" min="0" max="100" value="10" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" /></label>
-              <label class="flex flex-col gap-1"><span>Hit CD (s)</span><input id="hitCdInput" type="number" step="0.05" min="0.05" max="2" value="0.8" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" /></label>
+              <label class="flex flex-col gap-1"><span>Hit CD (s)</span><input id="hitCdInput" type="number" step="0.05" min="0.05" max="2" value="0.9" class="rounded bg-black/60 border border-white/15 px-1.5 py-1 text-white tabular-nums" /></label>
             </div>
             <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
               <button id="muteSfxBtn" type="button" class="rounded-full px-2.5 py-1 text-[10px] font-extrabold bg-emerald-700/80 border border-emerald-400/30 text-emerald-100">SFX: ON</button>
@@ -1645,7 +1647,13 @@
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
-      const STORAGE_KEY = 'kingdom_rumble_state_v2';
+      const VERSION = 'v1.5';
+      // boss raid event: tune here
+      const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
+        maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
+      const IS_TEST = /test\.html$/i.test(window.location.pathname);
+      const SUFFIX = IS_TEST ? '_test' : ''; // tester never touches live saves
+      const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
 
       const MIN_RADIUS = 24;
       const MAX_RADIUS = 52;
@@ -1714,7 +1722,7 @@
         lastKoKey: '',
         stats: { rounds: 0, totalEvents: 0, kos: 0 },
         audio: { enabled: true, volume: 0.45, lastHitMs: 0, lastClashMs: 0 },
-        combat: { dmgMult: 0.4, stealPct: 10, hitCd: 0.8, eliminateMode: false },
+        combat: { dmgMult: 0.6, stealPct: 10, hitCd: 0.9, eliminateMode: false },
         ws: null,
         wsReconnectTimer: null,
         httpTimer: null,
@@ -1951,7 +1959,7 @@
       }
 
       // ---- viewer features ----
-      const SAVE_KEY = 'kingdom_rumble_fighters_v1';
+      const SAVE_KEY = 'kingdom_rumble_fighters_v1' + SUFFIX;
       const MIN_PLAYERS = 6, LIKE_GOAL = 1000;
       const BOT_NAMES = ['BOT Rex', 'BOT Pip', 'BOT Zed', 'BOT Moo', 'BOT Ace', 'BOT Kiki'];
       let store = { fighters: {}, gifters: {}, likes: 0 };
@@ -1977,7 +1985,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|SHOWDOWN/.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|SHOWDOWN/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -1998,7 +2006,7 @@
           const before = Math.floor(store.likes / LIKE_GOAL);
           store.likes += Math.max(1, Number(ev.count) || 5);
           if (Math.floor(store.likes / LIKE_GOAL) > before && !state.tokens.has('shadow_boss')) {
-            spawnBoss(); announce('Like goal reached: boss raid!');
+            queueBoss();
           }
         }
         if (type !== 'join' && t.bench && !t.boosted) { t.boosted = true; t.queuedAt -= 60000; }
@@ -2137,6 +2145,7 @@
         const players = new Map();
         for (const t of state.tokens.values()) if (!t.isBot && !t.isBoss) players.set(t.id, t);
         const early = new Map(state.early);
+        resetBoss();
         state.tokens.clear();
         state.waiting = 0;
         state.particles = []; state.floatingTexts = []; state.shockwaves = []; state.koFeed = [];
@@ -2266,7 +2275,7 @@
         savePersistentStats();
 
         const stolenKillPts = victim.kos || 0;
-        const bounty = Math.round(stolenKillPts * 25 + (victim.isBoss ? 1500 : 120));
+        const bounty = victim.isBoss ? 0 : Math.round(stolenKillPts * 25 + 120);
 
         if (killer) {
           killer.kos += 1 + stolenKillPts;
@@ -2295,6 +2304,7 @@
 
         sfxKO();
 
+        if (victim.isBoss) rewardRaid(killer);
         if (victim.isBoss || state.combat.eliminateMode) {
           state.tokens.delete(victim.id);
         } else {
@@ -2336,6 +2346,12 @@
         const dmg = Math.max(4, Math.round((impact * 0.08 + 6) * mult));
         const steal = Math.round(dmg * (state.combat.stealPct / 100));
 
+        if (a.isBoss || b.isBoss) {
+          const boss = a.isBoss ? a : b, player = a.isBoss ? b : a;
+          bossClash(boss, player, dmg);
+          weaponHit(player, boss);
+          return;
+        }
         const at = a.id === state.titanId, bt = b.id === state.titanId;
         if ((at || bt) && Math.random() < 0.6) {
           const titan = at ? a : b, foe = at ? b : a;
@@ -2510,11 +2526,63 @@
         }
       }
 
+      let bossPending = false, bossWarn = 0, bossLeft = 0;
+      const bossHitters = new Set();
+      function queueBoss() { if (!state.tokens.has('shadow_boss')) bossPending = true; }
+      function resetBoss() { bossPending = false; bossWarn = 0; bossLeft = 0; bossHitters.clear(); }
+
       function spawnBoss() {
-        const b = upsertToken({ userId: 'shadow_boss', handle: 'SHADOW BOSS', deltaScore: 4500, isBoss: true });
+        if (state.tokens.has('shadow_boss') || state.phase !== 'PLAY') return;
+        resetBoss();
+        const players = Array.from(state.tokens.values()).filter((t) => !t.isBot).length;
+        const hp = Math.min(BOSS.maxHp, Math.max(BOSS.minHp, players * BOSS.hpPerPlayer));
+        const b = upsertToken({ userId: 'shadow_boss', handle: 'SHADOW BOSS', isBoss: true });
+        b.score = hp; b.shield = 0; b.r = computeRadius(hp, true);
+        bossLeft = BOSS.seconds;
         addShockwave(b.x, b.y, 190, '#e879f9');
-        spawnFloatingText(b.x, b.y - b.r - 20, 'RAID BOSS!', '#f0abfc', 16);
+        announce(`Boss raid! Hit it, win +${BOSS.reward} HP`);
         sfxTierUp();
+      }
+
+      function manageBoss(elapsed) {
+        const boss = state.tokens.get('shadow_boss');
+        if (boss) {
+          bossLeft -= elapsed;
+          if (bossLeft <= 0) { state.tokens.delete('shadow_boss'); resetBoss(); announce('Boss raid over: it escaped!'); }
+          return;
+        }
+        if (bossWarn > 0) {
+          bossWarn -= elapsed;
+          if (bossWarn <= 0) spawnBoss();
+        } else if (bossPending && state.roundDuration - state.timeLeft >= BOSS.notBeforeSec && state.timeLeft > BOSS.notInLastSec) {
+          bossPending = false;
+          bossWarn = BOSS.warnSec;
+          announce('Boss raid incoming! Get ready');
+        }
+      }
+
+      // players always damage the boss; the boss can hurt but never KO, and never gains HP
+      function bossClash(boss, player, dmg) {
+        if (!player.isBot) bossHitters.add(player.id);
+        boss.score = Math.max(0, boss.score - dmg * 2);
+        player.score = Math.max(1, player.score - Math.min(BOSS.maxHit, dmg));
+        boss.r = computeRadius(boss.score, true);
+        player.r = computeRadius(player.score, false);
+        boss.hitFlash = player.hitFlash = 0.14;
+        spawnFloatingText(boss.x, boss.y - boss.r - 10, `-${dmg * 2}`, '#f0abfc', 12);
+        sfxHit(true);
+        if (boss.score <= 0) handleKnockout(player, boss);
+      }
+
+      function rewardRaid(killer) {
+        for (const id of bossHitters) {
+          const t = state.tokens.get(id);
+          if (!t) continue;
+          t.score += BOSS.reward + (killer && killer.id === id ? BOSS.finalBlow : 0);
+          t.r = computeRadius(t.score, false);
+        }
+        announce(`Boss raid won! ${bossHitters.size} get +${BOSS.reward} HP`);
+        resetBoss();
       }
 
       function triggerChance(sec = 12) {
@@ -2525,6 +2593,7 @@
 
       function resetRound() {
         state.tokens.clear();
+        resetBoss();
         clearRoundState();
         state.held.length = 0;
         store = { fighters: {}, gifters: {}, likes: 0 };
@@ -2563,7 +2632,7 @@
       const weight = (t) => Math.min(4.5, Math.max(0.85, Math.pow(Math.max(1, t.score) / 150, 0.4))) * (t.id === state.titanId ? 1.25 : 1);
       function updatePacked(dt) {
         const n = Math.min(state.tokens.size, MAX_ON_SCREEN);
-        const on = !PACKED_OFF && (n > 30 || (state.packed && n > 24));
+        const on = !PACKED_OFF && (n > 30 || (!!state.packed && n > 24)); // must be true or false
         if (on !== !!state.packed) {
           state.packed = on;
           state.unit = 0;
@@ -2579,7 +2648,11 @@
         for (const t of state.tokens.values()) if (!t.bench) sum += weight(t) ** 2;
         const goal = Math.min(30, Math.sqrt(0.82 * state.worldW * state.worldH / (Math.PI * Math.max(1, sum))));
         state.unit = state.unit ? state.unit + (goal - state.unit) * Math.min(1, dt * 4) : goal;
-        for (const t of state.tokens.values()) t.r = Math.min(80, state.unit * weight(t));
+        for (const t of state.tokens.values()) {
+          const goalR = Math.min(80, state.unit * weight(t));
+          t.fit = t.fit ? t.fit + (goalR - t.fit) * Math.min(1, dt * 8) : goalR;
+          t.r = t.fit;
+        }
         return true;
       }
       function updateCamera(dt) {
@@ -2730,7 +2803,7 @@
                   a.x -= px * push * share * 2; a.y -= py * push * share * 2;
                   b.x += px * push * (1 - share) * 2; b.y += py * push * (1 - share) * 2;
                   const now = performance.now();
-                  if (!(a.shield > 0) && !(b.shield > 0) && now - (a.hitAt || 0) > 900 && now - (b.hitAt || 0) > 900) {
+                  if (!(a.shield > 0) && !(b.shield > 0) && (a.isBoss || now - (a.hitAt || 0) > 900) && (b.isBoss || now - (b.hitAt || 0) > 900)) {
                     a.hitAt = b.hitAt = now;
                     applyCombatClash(a, b, 170);
                   }
@@ -2766,6 +2839,10 @@
           }
         }
 
+        // hits reset bubbles to the normal-view size, so restore crowd/Titan size before drawing
+        const crowned = state.titanId && state.tokens.get(state.titanId);
+        if (state.packed) for (const t of state.tokens.values()) t.r = t.fit || t.r;
+        else if (crowned) crowned.r = Math.min(72, computeRadius(crowned.score) * 1.5);
         list.forEach(clampToken); // collisions can push bubbles past the edge
 
         if (state.particles.length > MAX_PARTICLES) state.particles.splice(0, state.particles.length - MAX_PARTICLES);
@@ -2869,7 +2946,7 @@
         const r = Math.round(t.r);
         const rec = t.avatarUrl ? getAvatarRecord(t.avatarUrl) : null;
         const img = rec && rec.status === 'ok' ? rec.circle : null;
-        const ring = t.hitFlash > 0 ? '#ffffff' : t.isBoss ? '#e879f9'
+        const ring = t.isBoss ? '#e879f9'
           : t.id === state.crownLeaderId ? '#f5c84c' : t.streak >= 3 ? '#f43f5e' : 'rgba(255,255,255,0.55)';
         const initials = Array.from(t.handle).slice(0, 2).join('').toUpperCase();
         return sprite(`b|${img ? t.avatarUrl : t.color + initials}|${r}|${ring}`, r * 2 + 6, r * 2 + 6, (g) => {
@@ -2928,7 +3005,7 @@
         }
         ctx.drawImage(img, t.x - r, t.y - r, r * 2, r * 2);
         const top = state.topIds.has(t.id), titan = t.id === state.titanId;
-        const color = t.hitFlash > 0 ? '#ffffff' : t.isBoss ? '#e879f9' : titan || top || t.crownT > 0 ? '#f5c84c'
+        const color = t.isBoss ? '#e879f9' : titan || top || t.crownT > 0 ? '#f5c84c'
           : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : 'rgba(255,255,255,0.4)';
         ring(t.x, t.y, r, color, titan || top || t.isBoss ? 3 : 1.5, 1);
         if (top || titan || t.isBoss) drawOrbitWeapons(t);
@@ -2953,7 +3030,8 @@
 
         const s = state.mobileScale;
         const nameFont = Math.max(Math.round(13 * s), Math.round(12 / state.zoom));
-        const tokens = Array.from(state.tokens.values()).filter((t) => !t.bench).sort((a, b) => a.r - b.r);
+        const tokens = Array.from(state.tokens.values()).filter((t) => !t.bench)
+          .sort((a, b) => Math.floor(a.r / 6) - Math.floor(b.r / 6) || (a.id < b.id ? -1 : 1)) // steady draw order;
         for (const t of tokens) {
           if (state.packed) { drawPacked(t); continue; }
           if (t.trail) {
@@ -2970,13 +3048,13 @@
           if (t.findPulse > 0) ring(t.x, t.y, t.r + 12 + Math.sin(performance.now() * 0.015) * 4, '#38bdf8', 3, t.findPulse);
           if (t.crownT > 0) ring(t.x, t.y, t.r + 7, '#f5c84c', 5, 0.75);
           if (t.milestone) ring(t.x, t.y, t.r + 13 + Math.sin(performance.now() * 0.006) * 4, ['#f5c84c', '#f472b6', '#22d3ee'][t.milestone - 1], 4, 0.8);
-          if (t.shield > 0) ring(t.x, t.y, t.r + 8, '#7dd3fc', 4, 0.5 + 0.4 * Math.abs(Math.sin(t.shield * 7)));
+          if (t.shield > 0) ring(t.x, t.y, t.r + 8, '#7dd3fc', 4, 0.7);
           blit(bodySprite(t), t.x, t.y);
           if (t.id === state.titanId) blit(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
           const y = t.y + t.r + 4 + nameFont / 2;
           const label = textSprite(Array.from(t.handle).slice(0, state.tokens.size > 30 ? 8 : 10).join(''), nameFont, t.isBoss ? '#f5d0fe' : '#ffffff');
           t.labelHalf = label.w / 2;
-          if (state.topIds.has(t.id) || t.hitFlash > 0) {
+          if (state.topIds.has(t.id)) {
             ctx.fillStyle = 'rgba(7,4,13,0.72)';
             ctx.fillRect(t.x - label.w / 2, y - nameFont * 0.7, label.w, nameFont * 2.4);
           }
@@ -3022,9 +3100,14 @@
         if (banner && banner.classList.contains('hidden') === on) banner.classList.toggle('hidden', !on);
         if (on) setText('chanceCountdown', `${Math.ceil(state.chanceSecondsLeft)}s`);
 
-        const top = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss).sort((a, b) => b.score - a.score).slice(0, 3);
+        const top = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss)
+          .sort((a, b) => b.score - a.score || state.topIds.has(b.id) - state.topIds.has(a.id)).slice(0, 3);
         state.crownLeaderId = top[0] ? top[0].id : null;
-        state.topIds = new Set(top.map((t) => t.id));
+        // move highlights at most every 2s, so they don't hop between fighters
+        if (performance.now() - (state.topAt || 0) > 2000 || !state.topIds.size) {
+          state.topAt = performance.now();
+          state.topIds = new Set(top.map((t) => t.id));
+        }
 
         const leadersKey = top.map((t) => `${t.id}:${Math.floor(t.score)}`).join('|');
         if (leadersKey !== state.lastLeadersKey) {
@@ -3092,7 +3175,7 @@
       }
 
       // HTTP endpoint: try Server-Sent Events, otherwise poll for JSON
-      let httpRun = 0, source = null;
+      let httpRun = 0, source = null, httpOkAt = -1e9;
       function stopHttp() {
         httpRun++;
         if (source) { source.close(); source = null; }
@@ -3116,6 +3199,7 @@
           try {
             const res = await fetch(url, { cache: 'no-store', signal: abort.signal });
             if (!res.ok) throw new Error('bad status');
+            httpOkAt = performance.now();
             if (window.EventSource && (res.headers.get('content-type') || '').includes('text/event-stream')) {
               clearTimeout(timeout); abort.abort();
               if (run !== httpRun) return;
@@ -3133,9 +3217,41 @@
         poll();
       }
 
+      // warn the host when neither TikFinity connection has worked for 10 seconds
+      let linkOkAt = performance.now();
+      function checkLink() {
+        if (!IS_LIVE_MODE) return;
+        const now = performance.now();
+        if ((state.ws && state.ws.readyState === 1) || (source && source.readyState === 1) || now - httpOkAt < 6000) linkOkAt = now;
+        const off = now - linkOkAt > 10000;
+        const tag = document.getElementById('offlineTag');
+        const dot = tag && tag.parentElement.firstElementChild;
+        if (!tag || (tag.style.display === '') === off) return;
+        tag.style.display = off ? '' : 'none';
+        dot.style.background = off ? '#ef4444' : '';
+      }
+      setInterval(checkLink, 1000);
+
+      // extra buttons that exist only in test.html
+      function setupTester() {
+        document.getElementById('versionTag').textContent = IS_TEST ? `${VERSION} TEST` : VERSION;
+        const join = document.getElementById('simJoinBtn');
+        if (!IS_TEST || !join) return;
+        const add = (label, run) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = join.className; b.textContent = label;
+          b.addEventListener('click', run);
+          join.parentElement.appendChild(b);
+        };
+        let n = 0;
+        add('+50 viewers', () => { for (let i = 0; i < 50; i++) { const id = `tester${++n}`; enqueueEvent({ type: 'join', userId: id, handle: id }); } });
+        add('Big gift', () => { const t = leader(); enqueueEvent({ type: 'gift', userId: t ? t.id : 'whale', handle: t ? t.handle : 'whale', coins: 5000 }); });
+        add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
+      }
+
       if ('BroadcastChannel' in window) {
-        new BroadcastChannel('kingdom-rumble').onmessage = (ev) => enqueueEvent(ev.data);
-        new BroadcastChannel('kingdom_rumble_events').onmessage = (ev) => enqueueEvent(ev.data);
+        new BroadcastChannel('kingdom-rumble' + SUFFIX).onmessage = (ev) => enqueueEvent(ev.data);
+        new BroadcastChannel('kingdom_rumble_events' + SUFFIX).onmessage = (ev) => enqueueEvent(ev.data);
       }
       window.addEventListener('message', (ev) => {
         if (ev && ev.data && typeof ev.data === 'object' && (ev.data.type || ev.data.event)) enqueueEvent(ev.data);
@@ -3353,6 +3469,7 @@
 
         drainSpawnQueue();
         manageBots(elapsed);
+        manageBoss(elapsed);
         pickFighters(now);
         stepPhysics(dt);
         renderArena();
@@ -3372,6 +3489,7 @@
       if (window.ResizeObserver) new ResizeObserver(measureHud).observe(document.querySelector('header'));
       loadPersistentStats();
       bindControls();
+      setupTester();
 
       if (IS_LIVE_MODE) {
         document.getElementById('hudControlsGroup').classList.add('hidden');
