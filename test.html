@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.8';
+      const VERSION = 'v2.8.1';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
@@ -1658,8 +1658,10 @@
           || { key: 'thanks', by: 'no match', label: 'Say thanks' };
       }
       const HOST_USER = (URL_PARAMS.get('host') || '').replace(/^@/, '').toLowerCase();
-      // LIVE Studio draws its wishes bar over this corner (logical px), so fighters stay out. ?bar=0 turns it off.
-      const WISH_BAR = URL_PARAMS.get('bar') === '0' ? null : { left: 345, bottom: 445 };
+      // LIVE Studio draws its wishes bar over this corner (logical px), so fighters stay out.
+      // The space fits the collapsed bar (one wish). ?bar=full fits the open bar, ?bar=0 turns it off, ?bar=300 sets the height.
+      const BAR = URL_PARAMS.get('bar');
+      const WISH_BAR = BAR === '0' ? null : { left: 345, bottom: BAR === 'full' ? 445 : Math.min(600, Number(BAR) || 205) };
       document.getElementById('arenaFrame').classList.toggle('wish-bar', !!WISH_BAR);
       const PAUSE_SECONDS = 20;
       const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
