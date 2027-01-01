@@ -1449,6 +1449,7 @@
     /* crowd mode: slim header so the arena can fill the screen */
     #packedHint { display: none; }
     .packed #packedHint { display: block; }
+    .safe #viewerGuide, .safe #supporters, .safe #bossGoal { display: none !important; }
     .packed #viewerGuide, .packed #hintRow, .packed #supporters, .packed #koFeed { display: none; }
 
     .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -1647,7 +1648,9 @@
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
-      const VERSION = 'v1.5';
+      const VERSION = 'v1.6';
+      // Safe mode: no tap or gift prompts, no bots, only comments join, gifts get thanks but no power
+      const SAFE_MODE = true, BOSS_EVERY = 240;
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -1981,11 +1984,17 @@
       setInterval(saveFighters, 5000);
       window.addEventListener('pagehide', saveFighters);
 
+      if (SAFE_MODE) {
+        document.getElementById('arenaFrame').classList.add('safe');
+        document.getElementById('packedHint').textContent = 'Comment to join · !dash to charge · !find yourself';
+        document.getElementById('hintRow').insertAdjacentText('afterbegin', 'Comment to join. ');
+      }
+
       const welcomes = [];
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|SHOWDOWN/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|SHOWDOWN|^Thank you/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2038,7 +2047,7 @@
         const all = Array.from(state.tokens.values());
         const bots = all.filter((t) => t.isBot);
         const real = all.filter((t) => !t.isBot && !t.isBoss).length;
-        const want = Math.max(0, MIN_PLAYERS - real);
+        const want = SAFE_MODE ? 0 : Math.max(0, MIN_PLAYERS - real);
         bots.forEach((b) => { if (b.score > 150) b.score = 60; });
         if (bots.length > want) state.tokens.delete(bots[0].id);
         else if (bots.length < want) {
@@ -2123,7 +2132,7 @@
           card('🚀 Highest climb', climber, climber ? `Peak ${fmtNum(climber.peak)} HP${climber.peak >= 10000 ? ' (10K+ badge)' : ''}` : '');
           const note = document.createElement('div');
           note.className = 'text-[15px] font-bold text-rose-200';
-          note.textContent = `${state.finalKo ? `Final KO: ${state.finalKo}. ` : ''}Tap ❤️ now to start with 150 HP!`;
+          note.textContent = `${state.finalKo ? `Final KO: ${state.finalKo}. ` : ''}${SAFE_MODE ? 'Next round starts soon!' : 'Tap ❤️ now to start with 150 HP!'}`;
           list.appendChild(note);
         }
         setText('podiumCountdown', String(PODIUM_SECONDS));
@@ -2171,6 +2180,7 @@
           if (!ev) continue;
           const id = String(ev.userId || ev.uniqueId || ev.handle || '');
           if (String(ev.type).toLowerCase() === 'like') {
+            if (SAFE_MODE) continue;
             if (id && state.early.size < MAX_TOKENS) {
               state.early.set(id, { handle: ev.handle || ev.nickname || id, avatarUrl: ev.avatarUrl || ev.profilePictureUrl || '' });
             }
@@ -2479,6 +2489,11 @@
           const mult = state.chanceSecondsLeft > 0 ? 2 : 1;
           const isNew = !state.tokens.has(String(userId));
 
+          if (SAFE_MODE && type !== 'chat') {
+            if (type === 'gift') announce(`Thank you, ${sanitizeHandle(handle)}!`);
+            continue;
+          }
+
           if (type === 'join' || type === 'follow' || type === 'share') {
             upsertToken({ userId, handle, avatarUrl, deltaScore: (type === 'share' ? 25 : 10) * mult });
           } else if (type === 'like') {
@@ -2494,7 +2509,7 @@
             spawnFloatingText(tok.x, tok.y - tok.r - 14, `+${fmtNum(bonus * mult)}`, coins >= 299 ? '#fda4af' : '#38bdf8', 14);
           } else if (type === 'chat') {
             const msg = String(ev.message || ev.comment || '').trim().toLowerCase();
-            const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: 5 * mult });
+            const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: SAFE_MODE ? 0 : 5 * mult });
             if (msg.startsWith('!dash') && tok.dashCd <= 0) {
               tok.dashCd = 6;
               let nearest = null;
@@ -2522,10 +2537,11 @@
       function simulateJoin(n = 8) {
         for (let i = 0; i < n; i++) {
           const name = DEMO_NAMES[Math.floor(Math.random() * DEMO_NAMES.length)] + Math.floor(Math.random() * 99);
-          enqueueEvent({ type: 'join', userId: name, handle: name, deltaScore: 80 + Math.floor(Math.random() * 200) });
+          enqueueEvent({ type: SAFE_MODE ? 'chat' : 'join', userId: name, handle: name, deltaScore: 80 + Math.floor(Math.random() * 200) });
         }
       }
 
+      let bossMark = 0;
       let bossPending = false, bossWarn = 0, bossLeft = 0;
       const bossHitters = new Set();
       function queueBoss() { if (!state.tokens.has('shadow_boss')) bossPending = true; }
@@ -2545,6 +2561,10 @@
       }
 
       function manageBoss(elapsed) {
+        if (SAFE_MODE) { // raids come on a timer, not from likes
+          const mark = Math.floor((state.roundDuration - state.timeLeft) / BOSS_EVERY);
+          if (mark !== bossMark) { if (mark > bossMark) queueBoss(); bossMark = mark; }
+        }
         const boss = state.tokens.get('shadow_boss');
         if (boss) {
           bossLeft -= elapsed;
@@ -3128,7 +3148,7 @@
         const waiting = state.waiting || 0;
         $('waitingInfo').classList.toggle('hidden', !waiting);
         $('hintRow').classList.toggle('hidden', waiting > 0);
-        setText('waitingInfo', `${waiting} waiting. A KO lets the next in. Tap ❤️ to skip ahead!`);
+        setText('waitingInfo', `${waiting} waiting. A KO lets the next in. ${SAFE_MODE ? '' : 'Tap ❤️ to skip ahead!'}`);
         setText('supporters', `Top gifters: ${fans.map((f) => `${f.h} ${fmtNum(f.c)}`).join(', ')}`);
 
         const cutoff = performance.now() - 3000;
