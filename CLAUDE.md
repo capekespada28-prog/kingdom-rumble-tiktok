@@ -1,0 +1,39 @@
+# Kingdom Rumble
+
+Single-file HTML5 canvas game for TikTok LIVE. Viewers become fighting bubbles; TikFinity sends the LIVE events.
+
+## Files
+- `index.html`: the live build used for streaming. GitHub Pages serves it from `main`.
+- `test.html`: the tester build. **Make every change here first.**
+- `kingdom_rumble_upgraded_edition.html`: old prototype, unused. Don't delete it without asking.
+
+Each game file is self-contained, with Tailwind already compiled in. New utility classes do nothing unless their CSS is added too.
+
+## Release flow
+1. Change `test.html` and raise `VERSION`.
+2. Test it, then ask the owner to check it.
+3. Copy `test.html` to `index.html` only when the owner says "go live". The TEST label and test buttons are tied to the file name.
+4. After a release, the owner presses **Apply** on the LIVE Studio link source. Reloading restarts the round.
+
+## Running
+- Live link: `https://capekespada28-prog.github.io/kingdom-rumble-tiktok/index.html?mode=live`
+- URL options: `round=` seconds (default 900), `podium=` seconds (8), `max=` fighters, `packed=0` (no crowd mode), `lite=1` (lower resolution), `fps=1` (frame counter)
+- Events: WebSocket on port 21213, or `http://127.0.0.1:21214/event`
+
+## Decisions
+- Rounds last 15 minutes: 30-second Titan Showdown, 8-second podium, automatic restart.
+- Combat: damage 0.6, steal 10%, hit cooldown 0.9s. Damage doubles in crowd mode.
+- Crowd mode turns on above 30 players and off at 24 or fewer.
+- The boss is a timed raid that can't KO players. It must not overpower them early in a round.
+- No team battle mode.
+- **Safe mode (v1.6):** never prompt for taps or gifts, and never give power or rewards for them. No bots. Only comments join.
+
+## Testing
+Use Playwright with a fake WebSocket. Check more than page errors:
+- fighters still hit and KO each other at 2, 18, 30+ and 60+ players (a spacing force once stopped all fights)
+- the header and bubble sizes don't flicker on load or in crowd mode
+- a short round (`round=40`) reaches the podium and restarts
+- no tap or gift prompt shows in any state, including the podium
+
+## Ideas not built yet
+Smaller top bubbles for more room, big fighters kept above the chat area, clearer hit and KO animations, short timed events, automatic quality, festival themes.
