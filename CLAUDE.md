@@ -18,7 +18,7 @@ Each game file is self-contained, with Tailwind already compiled in. New utility
 
 ## Running
 - Live link: `https://capekespada28-prog.github.io/kingdom-rumble-tiktok/index.html?mode=live`
-- URL options: `round=` seconds (default 900), `podium=` seconds (8), `max=` fighters (100), `active=` minutes a quiet viewer still counts as here (5), `taps=` taps a round at full value (300), `packed=0` (no crowd mode), `lite=1` (lower resolution), `fps=1` (frame counter), `host=` owner's TikTok username (enables chat commands), `bar=0` (let fighters use the wishes corner)
+- URL options: `round=` seconds (default 900), `podium=` seconds (8), `max=` fighters (100), `active=` minutes a quiet viewer still counts as here (5), `taps=` taps a round at full value (300), `tapjoin=` taps needed to join (10, 0 = comments only), `packed=0` (no crowd mode), `lite=1` (lower resolution), `fps=1` (frame counter), `host=` owner's TikTok username (enables chat commands), `bar=0` (let fighters use the wishes corner)
 - Events: WebSocket on port 21213, or `http://127.0.0.1:21214/event`
 
 ## Decisions
@@ -29,8 +29,8 @@ Each game file is self-contained, with Tailwind already compiled in. New utility
 - A new round spawns only viewers seen in the last 5 minutes (any event counts). People who left must never stay as fighters, because that can look like fake activity. TikTok sends no leave event, so this is a time limit.
 - The boss is a timed raid that can't KO players. It must not overpower them early in a round. It never appears without players and never counts as one.
 - No team battle mode.
-- **Safe mode:** never prompt for taps or gifts, never show coin prices, and never give power or rewards for gifts. No bots. Only comments join. `index.html` and any `?mode=live` page are always safe.
-- **Taps:** the owner asked for these back on 2027-01-01. Each like adds 1 HP (2 in the Showdown) to that viewer's own fighter. There is no cap: after 300 taps in a round each one gives a little less (`tapHp()`; 1,000 taps = 661 HP). They don't make anyone join, call the boss or move the waiting line, and the screen never asks for them.
+- **Safe mode:** never prompt for taps or gifts, never show coin prices, and never give power or rewards for gifts. No bots. Viewers join by commenting or with 10 taps; follows, shares, gifts and entering the LIVE never add anyone. `index.html` and any `?mode=live` page are always safe.
+- **Taps:** the owner asked for these back on 2027-01-01. Each like adds 1 HP (2 in the Showdown) to that viewer's own fighter. There is no cap: after 300 taps in a round each one gives a little less (`tapHp()`; 1,000 taps = 661 HP). Since v2.4, 10 taps also let a viewer join or rejoin, like a comment (`TAP_JOIN`); those taps give no HP. Taps never call the boss or move the waiting line, and the screen never asks for them.
 - **Wishes:** a gift never acts by itself. It joins a list and the host picks Do it or Skip, because TikTok's rules forbid gifts that trigger automatic game actions. No wish may make the sender stronger: **Grow Big** changes only the drawn size, never `t.r`, HP or damage; **Blade Spin** only the drawn blades; **Arena Shake** only the picture. `GIFT_RULES` in the game and `RULES` in `host.html` must match the wish names in LIVE Studio.
 - **Host link:** `host.html` reaches the game by BroadcastChannel, which works only when both are in the same browser. When the game runs inside LIVE Studio, the owner types `!do`, `!skip`, `!next`, `!boss`, `!pause` or `!resume` in chat.
 - **Sandbox:** only `test.html` without `?mode=live`. Bots and fake viewers run there and nowhere else. `test.html?safe=1` previews the safe rules with the Bridge.
