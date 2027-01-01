@@ -1603,6 +1603,7 @@
       const IS_LIVE_MODE = URL_PARAMS.get('mode') === 'live';
       const LIVE_WS_URL = URL_PARAMS.get('ws') || 'ws://127.0.0.1:21213';
       const HTTP_URL = URL_PARAMS.get('http') || 'http://127.0.0.1:21214/event';
+      const ENDLESS = true; // true: no round timer, no auto reset
       const STORAGE_KEY = 'kingdom_rumble_state_v2';
 
       const MIN_RADIUS = 24;
@@ -1929,8 +1930,6 @@
           });
         }
 
-        state.shakeTime = 0.16;
-        state.shakeMag = victim.isBoss ? 9 : 4.5;
         sfxKO();
 
         if (victim.isBoss || state.combat.eliminateMode) {
@@ -1993,8 +1992,6 @@
         }
 
         if (impact > 180) {
-          state.shakeTime = Math.max(state.shakeTime, 0.08);
-          state.shakeMag = Math.max(state.shakeMag, 3.2);
           addShockwave(mx, my, 52, '#fde68a');
         }
 
@@ -2171,7 +2168,7 @@
         const padTop = arenaTop();
         const padBottom = h - arenaBottom(); // leave room for TikTok chat
 
-        const squeeze = state.timeLeft <= 60 ? (60 - state.timeLeft) * 0.65 : 0;
+        const squeeze = !ENDLESS && state.timeLeft <= 60 ? (60 - state.timeLeft) * 0.65 : 0;
         const minX = state.arenaSidePad + squeeze;
         const maxX = w - state.arenaSidePad - squeeze;
         const minY = padTop + squeeze * 0.5;
@@ -2578,6 +2575,11 @@
       }
 
       function bindControls() {
+        if (ENDLESS) {
+          // hide the round clock and its setting; keep the space so the row doesn't shift
+          document.getElementById('timerToggleBtn').style.visibility = 'hidden';
+          document.getElementById('roundMinutesInput').parentElement.style.display = 'none';
+        }
         const bridge = document.getElementById('bridgePanel');
         document.getElementById('bridgeToggleBtn').addEventListener('click', () => bridge.classList.toggle('hidden'));
         document.getElementById('closeBridgeBtn').addEventListener('click', () => bridge.classList.add('hidden'));
@@ -2692,7 +2694,7 @@
         lastTime = now;
         if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
 
-        if (!state.timerPaused && state.podiumTimer <= 0) {
+        if (!ENDLESS && !state.timerPaused && state.podiumTimer <= 0) {
           state.timeLeft = Math.max(0, state.timeLeft - elapsed);
           const ceilSec = Math.ceil(state.timeLeft);
           if (ceilSec <= 15 && ceilSec > 0 && ceilSec !== state.lastHeartbeatSec) {
