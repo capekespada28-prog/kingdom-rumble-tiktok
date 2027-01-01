@@ -89,6 +89,10 @@ const SMALL = [2700, 725, 275, 122];
       const bold = Array.from('Luis Miguelena').map((c) => /[a-z]/.test(c) ? String.fromCodePoint(0x1D41A + c.charCodeAt(0) - 97) : /[A-Z]/.test(c) ? String.fromCodePoint(0x1D400 + c.charCodeAt(0) - 65) : c).join('');
       __g.enq({ event: 'chat', data: { uniqueId: 'l', nickname: bold, comment: 'hi' } }); pump(0.5);
       return [__g.s.tokens.get('l').handle === bold, __g.s.tokens.get('l').handle]; })),
+    check('other words approve a wish', (p) => p.evaluate(() => {
+      const left = ['!approve', '!yes', '!OK'].map((m) => { gift('u1', 'Rose', 1); pump(0.2); say('me', m); pump(0.2); return __g.wishes().length; });
+      gift('u1', 'Rose', 1); pump(0.2); say('u1', '!approve'); pump(0.2); const viewer = __g.wishes().length;
+      return [left.join() === '0,0,0' && viewer === 1, `left after approving: ${left}, a viewer typing it: ${viewer} still waiting`]; })),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {

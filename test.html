@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.9.4';
+      const VERSION = 'v2.9.5';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
@@ -2277,7 +2277,7 @@
           if (!ev) continue;
           const id = String(ev.userId || ev.uniqueId || ev.handle || '');
           if (ev.type === 'gift') { addWish(ev); continue; }
-          if (ev.type === 'chat' && HOST_USER && id.toLowerCase() === HOST_USER && /^!(next|do|skip|thanks?)\b/i.test(ev.comment || ev.message || '')) {
+          if (ev.type === 'chat' && HOST_USER && id.toLowerCase() === HOST_USER && /^!(next|do|approve|yes|ok|skip|thanks?)\b/i.test(ev.comment || ev.message || '')) {
             hostCommand(/^!(\w+)/.exec(ev.comment || ev.message)[1].toLowerCase());
             if (state.phase !== 'ROUND_END') return;
             continue;
@@ -2666,6 +2666,7 @@
 
       // ---- host controls ----
       function hostCommand(cmd, no) {
+        if (cmd === 'approve' || cmd === 'yes' || cmd === 'ok') cmd = 'do'; // TikTok refused to post "!do" on a real LIVE
         if (cmd === 'do' || cmd === 'skip') {
           const i = no ? wishes.findIndex((w) => w.no === no) : 0;
           const w = i >= 0 ? wishes.splice(i, 1)[0] : null;
@@ -2740,7 +2741,7 @@
 
           if (type === 'gift') { addWish(ev); continue; }
           if (type === 'chat' && HOST_USER && String(userId).toLowerCase() === HOST_USER) {
-            const c = /^!(do|skip|thanks?|next|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
+            const c = /^!(do|approve|yes|ok|skip|thanks?|next|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
             if (c) { hostCommand(c[1].toLowerCase()); continue; }
           }
 

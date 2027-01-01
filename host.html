@@ -79,6 +79,7 @@
   async function send(cmd, wishNo) {
     if (linked()) { channel.postMessage({ from: 'host', cmd, no: wishNo }); return; }
     if (wishNo) local = local.filter((w) => w.no !== wishNo);
+    if (cmd === 'do') cmd = 'approve'; // TikTok refused to post "!do" on a real LIVE
     try { await navigator.clipboard.writeText(`!${cmd}`); $('note').textContent = `Copied. Paste !${cmd} in your LIVE chat.`; }
     catch (_) { $('note').textContent = `Type !${cmd} in your LIVE chat.`; }
     draw();
