@@ -1446,6 +1446,11 @@
     #viewerGuide .grid { font-size: 12px; }
     #bridgePanel { zoom: 1.25; }
 
+    /* crowd mode: slim header so the arena can fill the screen */
+    #packedHint { display: none; }
+    .packed #packedHint { display: block; }
+    .packed #viewerGuide, .packed #hintRow, .packed #supporters, .packed #koFeed { display: none; }
+
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
@@ -1508,6 +1513,7 @@
         </div>
       </div>
 
+        <div id="packedHint" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-amber-100">Tap ❤️ to grow! 🌹 speed 🍩 push 👑 2x 🥊 axe</div>
         <div id="waitingInfo" class="hidden glass-pill rounded-lg px-2 py-1 text-center text-[13px] font-bold text-amber-200"></div>
         <div id="hintRow" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-purple-100">Type <b class="text-amber-300">!dash</b> to charge, <b class="text-amber-300">!find</b> to spot yourself. <span id="bossGoal" class="text-rose-200"></span></div>
         <div id="leaderChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
@@ -1638,12 +1644,12 @@
       const ROUND_SECONDS = Math.max(40, Number(URL_PARAMS.get('round')) || 830);
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
-      const MAX_ON_SCREEN = Math.min(60, Math.max(8, Number(URL_PARAMS.get('max')) || 40));
+      const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
       const STORAGE_KEY = 'kingdom_rumble_state_v2';
 
       const MIN_RADIUS = 24;
       const MAX_RADIUS = 52;
-      const MAX_TOKENS = 260;
+      const MAX_TOKENS = 320;
       const CELL_SIZE = 200; // must be >= largest bubble diameter
       const MAX_PARTICLES = 150;
       const MAX_QUEUE = 600;
@@ -1879,7 +1885,7 @@
         if (!rec) {
           const img = new Image();
           rec = { img, status: 'loading' };
-          if (state.avatars.size >= 300) state.avatars.delete(state.avatars.keys().next().value);
+          if (state.avatars.size >= 340) state.avatars.delete(state.avatars.keys().next().value);
           img.onload = () => {
             const c = document.createElement('canvas');
             c.width = c.height = 192;
@@ -2326,7 +2332,7 @@
         state.pairCooldowns.set(pairKey, now);
         if (state.pairCooldowns.size > 600) state.pairCooldowns.clear();
 
-        const mult = (state.chanceSecondsLeft > 0 ? 2 : 1) * state.combat.dmgMult;
+        const mult = (state.chanceSecondsLeft > 0 ? 2 : 1) * state.combat.dmgMult * (state.packed ? 2 : 1);
         const dmg = Math.max(4, Math.round((impact * 0.08 + 6) * mult));
         const steal = Math.round(dmg * (state.combat.stealPct / 100));
 
@@ -2553,7 +2559,31 @@
         if (n <= 25) return 0.95 - (n - 11) * (0.15 / 14);
         return Math.max(0.55, 0.8 - (n - 25) * (0.25 / 35));
       }
+      const PACKED_OFF = URL_PARAMS.get('packed') === '0';
+      const weight = (t) => Math.min(4.5, Math.max(0.85, Math.pow(Math.max(1, t.score) / 150, 0.4))) * (t.id === state.titanId ? 1.25 : 1);
+      function updatePacked(dt) {
+        const n = Math.min(state.tokens.size, MAX_ON_SCREEN);
+        const on = !PACKED_OFF && (n > 30 || (state.packed && n > 24));
+        if (on !== !!state.packed) {
+          state.packed = on;
+          state.unit = 0;
+          document.getElementById('arenaFrame').classList.toggle('packed', on);
+          measureHud();
+          if (!on) for (const t of state.tokens.values()) t.r = computeRadius(t.score, t.isBoss);
+        }
+        if (!on) return false;
+        state.zoom += (1 - state.zoom) * Math.min(dt * 3, 1);
+        state.worldW = state.width / state.zoom;
+        state.worldH = Math.max(200, state.height - 90 - arenaTop()) / state.zoom;
+        let sum = 0;
+        for (const t of state.tokens.values()) if (!t.bench) sum += weight(t) ** 2;
+        const goal = Math.min(30, Math.sqrt(0.82 * state.worldW * state.worldH / (Math.PI * Math.max(1, sum))));
+        state.unit = state.unit ? state.unit + (goal - state.unit) * Math.min(1, dt * 4) : goal;
+        for (const t of state.tokens.values()) t.r = Math.min(80, state.unit * weight(t));
+        return true;
+      }
       function updateCamera(dt) {
+        if (updatePacked(dt)) return;
         const shown = Math.min(state.tokens.size, MAX_ON_SCREEN);
         const k = 1 - Math.min(1, Math.max(0, shown - 8) / 10) * 0.3 - Math.min(1, Math.max(0, shown - 18) / 22) * 0.14;
         if (Math.abs(k - (state.crowdScale || 1)) > 0.005) {
@@ -2593,6 +2623,13 @@
         const grid = new Map();
         // every fighter charges the nearest opponent and never comes to rest
         for (const t of list) {
+          if (state.packed) {
+            t.vx += (Math.random() - 0.5) * 220 * dt; t.vy += (Math.random() - 0.5) * 220 * dt;
+            const v = Math.hypot(t.vx, t.vy);
+            const cap = t.slowT > 0 ? 15 : 70;
+            if (v > cap) { t.vx *= cap / v; t.vy *= cap / v; }
+            continue;
+          }
           let foe = null, best = Infinity;
           for (const o of list) {
             if (o === t || o.shield > 0) continue;
@@ -2606,17 +2643,18 @@
           }
           let v = Math.hypot(t.vx, t.vy);
           if (v < 1) { const a = Math.random() * Math.PI * 2; t.vx = Math.cos(a); t.vy = Math.sin(a); v = 1; }
-          const want = t.slowT > 0 ? 45 : Math.min(420, Math.max(90, v));
+          const want = state.packed ? Math.min(t.slowT > 0 ? 15 : 70, Math.max(20, v)) : t.slowT > 0 ? 45 : Math.min(420, Math.max(90, v));
           t.vx *= want / v; t.vy *= want / v;
         }
         // room for orbiting blades (r + 24) and for the name under the bubble
         const clampToken = (t) => {
-          const side = Math.max(t.r + 24, t.labelHalf || 0);
-          const reach = t.r + 24;
+          const side = state.packed ? t.r + 1 : Math.max(t.r + 24, t.labelHalf || 0);
+          const reach = state.packed ? t.r + 1 : t.r + 24;
+          const below = state.packed ? 1 : 48;
           if (t.x - side < minX) { t.x = minX + side; t.vx = Math.abs(t.vx) * 0.85; }
           if (t.x + side > maxX) { t.x = maxX - side; t.vx = -Math.abs(t.vx) * 0.85; }
           if (t.y - reach < minY) { t.y = minY + reach; t.vy = Math.abs(t.vy) * 0.85; }
-          if (t.y + t.r + 48 > maxY) { t.y = maxY - t.r - 48; t.vy = -Math.abs(t.vy) * 0.85; }
+          if (t.y + t.r + below > maxY) { t.y = maxY - t.r - below; t.vy = -Math.abs(t.vy) * 0.85; }
         };
 
         for (const t of list) {
@@ -2633,7 +2671,7 @@
           if (t.shield > 0) t.shield -= dt;
           if (!t.isBot && !t.isBoss) { const r = record(t); r.peak = Math.max(r.peak, t.score); }
           const titan = state.titanId && state.tokens.get(state.titanId);
-          if (t === titan) t.r = Math.min(72, computeRadius(t.score) * 1.5);
+          if (t === titan) { if (!state.packed) t.r = Math.min(72, computeRadius(t.score) * 1.5); }
           else if (titan) {
             const dx = titan.x - t.x, dy = titan.y - t.y, d = Math.hypot(dx, dy) || 1;
             t.vx += (dx / d) * 130 * dt; t.vy += (dy / d) * 130 * dt;
@@ -2658,8 +2696,8 @@
           }
           if (t.dashCd > 0) t.dashCd = Math.max(0, t.dashCd - dt);
 
-          t.vx += (w * 0.5 - t.x) * 0.045 * dt;
-          t.vy += ((minY + maxY) * 0.5 - t.y) * 0.045 * dt;
+          if (!state.packed) t.vx += (w * 0.5 - t.x) * 0.045 * dt;
+          if (!state.packed) t.vy += ((minY + maxY) * 0.5 - t.y) * 0.045 * dt;
 
           clampToken(t);
 
@@ -2684,6 +2722,20 @@
                 const ry = b.y - a.y;
                 const dist = Math.hypot(rx, ry) || 0.001;
                 const minDist = a.r + b.r;
+                if (state.packed) {
+                  if (dist >= minDist) continue;
+                  const px = rx / dist, py = ry / dist;
+                  const push = (minDist - dist) * 0.35;
+                  const share = b.r / (a.r + b.r); // small bubbles give way to big ones
+                  a.x -= px * push * share * 2; a.y -= py * push * share * 2;
+                  b.x += px * push * (1 - share) * 2; b.y += py * push * (1 - share) * 2;
+                  const now = performance.now();
+                  if (!(a.shield > 0) && !(b.shield > 0) && now - (a.hitAt || 0) > 900 && now - (b.hitAt || 0) > 900) {
+                    a.hitAt = b.hitAt = now;
+                    applyCombatClash(a, b, 170);
+                  }
+                  continue;
+                }
                 if (dist < minDist) {
                   const nx = rx / dist;
                   const ny = ry / dist;
@@ -2742,7 +2794,7 @@
       function sprite(key, w, h, paint) {
         let c = sprites.get(key);
         if (c) return c;
-        if (sprites.size >= 700) sprites.clear();
+        if (sprites.size >= 1600) sprites.clear();
         c = document.createElement('canvas');
         c.width = Math.max(1, Math.ceil(w * state.dpr));
         c.height = Math.max(1, Math.ceil(h * state.dpr));
@@ -2862,6 +2914,33 @@
         ctx.globalAlpha = 1;
       }
 
+      function drawPacked(t) {
+        const r = t.r;
+        const rec = t.avatarUrl ? getAvatarRecord(t.avatarUrl) : null;
+        let img = rec && rec.status === 'ok' ? rec.circle : null;
+        if (!img) {
+          const initial = Array.from(t.handle)[0].toUpperCase();
+          img = sprite(`p|${t.color}|${initial}`, 64, 64, (g) => {
+            g.fillStyle = t.color; g.beginPath(); g.arc(32, 32, 32, 0, Math.PI * 2); g.fill();
+            g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = '800 30px Inter, system-ui, sans-serif';
+            g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(initial, 32, 30);
+          });
+        }
+        ctx.drawImage(img, t.x - r, t.y - r, r * 2, r * 2);
+        const top = state.topIds.has(t.id), titan = t.id === state.titanId;
+        const color = t.hitFlash > 0 ? '#ffffff' : t.isBoss ? '#e879f9' : titan || top || t.crownT > 0 ? '#f5c84c'
+          : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : 'rgba(255,255,255,0.4)';
+        ring(t.x, t.y, r, color, titan || top || t.isBoss ? 3 : 1.5, 1);
+        if (top || titan || t.isBoss) drawOrbitWeapons(t);
+        if (r >= 8) {
+          const size = Math.round(Math.min(20, Math.max(9, r * 0.5)));
+          blit(textSprite(fmtNum(t.score), size, '#ffffff'), t.x, t.y + r * 0.5);
+          if (top || titan) blit(textSprite(Array.from(t.handle).slice(0, 8).join(''), 13, '#fde68a'), t.x, t.y - r * 0.35);
+        }
+        if (titan) blit(textSprite('👑', 20, '#fde68a'), t.x, t.y - r - 4);
+        if (t.findPulse > 0) ring(t.x, t.y, r + 8, '#38bdf8', 4, t.findPulse);
+      }
+
       function renderArena() {
         ctx.clearRect(0, 0, state.width, state.height);
         ctx.save();
@@ -2876,6 +2955,7 @@
         const nameFont = Math.max(Math.round(13 * s), Math.round(12 / state.zoom));
         const tokens = Array.from(state.tokens.values()).filter((t) => !t.bench).sort((a, b) => a.r - b.r);
         for (const t of tokens) {
+          if (state.packed) { drawPacked(t); continue; }
           if (t.trail) {
             ctx.fillStyle = '#fbbf24';
             for (let i = 0; i < t.trail.length - 2; i += 2) {
