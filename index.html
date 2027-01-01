@@ -251,9 +251,10 @@
               <button id="simJoinBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-purple-600/80 hover:bg-purple-500 text-white">Simulate Join</button>
               <button id="simGiftBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-amber-500/90 hover:bg-amber-400 text-slate-950">Gift Burst + Wave</button>
               <button id="simClashBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-rose-600/85 hover:bg-rose-500 text-white">Simulate Clash</button>
+              <button id="simBossBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-fuchsia-700/85 hover:bg-fuchsia-600 text-white">Spawn Boss</button>
               <button id="simChanceBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-emerald-600/80 hover:bg-emerald-500 text-white">Trigger Chance</button>
               <button id="autoCrowdBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-slate-700 hover:bg-slate-600 text-amber-200">Auto-Crowd: ON</button>
-              <button id="resetRoundBtn" type="button" class="rounded-lg py-1.5 px-2 text-[11px] font-bold bg-rose-900/80 hover:bg-rose-800 text-rose-100">Reset Round</button>
+              <button id="resetRoundBtn" type="button" class="col-span-2 rounded-lg py-1.5 px-2 text-[11px] font-bold bg-rose-900/80 hover:bg-rose-800 text-rose-100">Reset Round</button>
             </div>
 
             <div class="mt-2 flex items-center gap-2">
@@ -354,11 +355,15 @@
           muted: false,
           volume: 0.45,
           lastHitAt: 0,
-          lastKoAt: 0
+          lastKoAt: 0,
+          lastBeatSec: -1
         },
+        wsUrl: '',
+        wsReconnectTimer: null,
+        bossSpawnTimer: 180,
         combat: {
           damageMultiplier: 1.0,
-          stealPercent: 0.40,
+          stealPercent: 0.4,
           hitCooldown: 0.35,
           eliminationMode: false // false = KO + respawn grace, true = Last-Standing Elimination
         },
@@ -467,163 +472,50 @@
         playTone(2210, 1650, 0.06, 'triangle', 0.06);
       }
 
-      function getSizeTier(score) {
-        if (score >= 10000) return 3; // TITAN
-        if (score >= 2000) return 2;  // WARLORD
-        if (score >= 500) return 1;   // GIANT
-        return 0;
+      function sfxHeartbeat() {
+        playTone(72, 42, 0.14, 'sine', 0.24);
+        setTimeout(() => playTone(64, 38, 0.12, 'sine', 0.18), 160);
       }
 
-      function checkTierUp(token) {
-        const nextTier = getSizeTier(token.score);
-        if (nextTier > (token.tier || 0)) {
-          token.tier = nextTier;
-          token.pulse = 1.0;
-          state.screenShake = Math.max(state.screenShake, nextTier >= 3 ? 9 : 5);
-          const label = nextTier === 3 ? 'TITAN' : nextTier === 2 ? 'WARLORD' : 'GIANT';
-          showToast(`👑 ${token.handle} reached ${label} Tier!`);
-          sfxTierUp(nextTier);
-          state.shockwaves.push({
-            x: token.x,
-            y: token.y,
-            radius: token.radius,
-            maxRadius: token.radius + 140,
-            alpha: 0.95,
-            color: nextTier === 3 ? '#f43f5e' : '#f5c84c'
-          });
-        }
-      }
-      // =========================================================================
-      // 2. SANITIZATION & AVATAR LOADER (CORS-SAFE)
-      // =========================================================================
-      function sanitizeHandle(raw) {
-        if (typeof raw !== 'string') return 'viewer';
-        const cleaned = raw.replace(/[^\w.\-@ ]+/g, '').trim().slice(0, 20);
-        return cleaned || 'viewer';
-      }
-
-      function sanitizeAvatarUrl(rawUrl) {
-        if (typeof rawUrl !== 'string') return '';
-        const trimmed = rawUrl.trim();
-        if (!trimmed) return '';
-        try {
-          const parsed = new URL(trimmed);
-          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-            return parsed.href;
-          }
-        } catch (_) {
-          return '';
-        }
-        return '';
-      }
-
-      function getAvatarRecord(url) {
-        const safeUrl = sanitizeAvatarUrl(url);
-        if (!safeUrl) return null;
-        if (avatarImageCache.has(safeUrl)) {
-          return avatarImageCache.get(safeUrl);
-        }
-        const rec = { img: new Image(), status: 'loading' };
-        rec.img.crossOrigin = 'anonymous';
-        rec.img.referrerPolicy = 'no-referrer';
-        rec.img.onload = () => {
-          rec.status = rec.img.naturalWidth > 0 ? 'ready' : 'error';
+      function spawnShadowBoss() {
+        const bossId = 'shadow_boss';
+        const boss = {
+          id: bossId,
+          handle: 'SHADOW_BOSS',
+          monogram: 'SB',
+          avatarUrl: '',
+          color: '#1e1b4b',
+          score: 3500,
+          baseScore: 3500,
+          tier: 3,
+          weaponStyle: 'scythe',
+          isBoss: true,
+          kos: 0,
+          streak: 0,
+          radius: MAX_RADIUS + 4,
+          koState: 'alive',
+          respawnTimer: 0,
+          dashCooldown: 0,
+          findPulse: 0,
+          x: state.width * 0.5,
+          y: state.height * 0.45,
+          vx: (Math.random() - 0.5) * 140,
+          vy: (Math.random() - 0.5) * 140,
+          pulse: 1.0,
+          flash: 1.0
         };
-        rec.img.onerror = () => {
-          rec.status = 'error';
-        };
-        rec.img.src = safeUrl;
-        avatarImageCache.set(safeUrl, rec);
-        return rec;
-      }
-
-      function colorFromId(id) {
-        let hash = 0;
-        for (let i = 0; i < id.length; i++) {
-          hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-        }
-        const hue = hash % 360;
-        return `hsl(${hue}, 72%, 46%)`;
-      }
-
-      function computeRadius(score) {
-        const scaled = MIN_RADIUS + Math.pow(Math.max(0, score), 0.24) * 2.15;
-        return Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, scaled));
-      }
-
-      // =========================================================================
-      // 3. PERSISTENCE (localStorage)
-      // =========================================================================
-      function loadPersistentStats() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return;
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.stats) {
-            state.stats.roundsCompleted = Number(parsed.stats.roundsCompleted) || 0;
-            state.stats.totalEvents = Number(parsed.stats.totalEvents) || 0;
-            state.stats.totalKos = Number(parsed.stats.totalKos) || 0;
-            state.stats.allTimeTopScore = Number(parsed.stats.allTimeTopScore) || 0;
-          }
-          if (typeof parsed.roundSecondsLeft === 'number' && parsed.roundSecondsLeft > 0) {
-            state.roundSecondsLeft = Math.min(7200, Math.floor(parsed.roundSecondsLeft));
-          }
-        } catch (_) {
-          // Ignore storage errors in restricted iframes
-        }
-        syncStatsUI();
-      }
-
-      function savePersistentStats() {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({
-            stats: state.stats,
-            roundSecondsLeft: Math.ceil(state.roundSecondsLeft)
-          }));
-        } catch (_) {
-          // Ignore storage quota/iframe restrictions
-        }
-        syncStatsUI();
-      }
-
-      function syncStatsUI() {
-        document.getElementById('statRounds').textContent = state.stats.roundsCompleted;
-        document.getElementById('statEvents').textContent = state.stats.totalEvents;
-        document.getElementById('statKos').textContent = state.stats.totalKos;
-      }
-
-      // =========================================================================
-      // 4. EVENT NORMALIZER, COMBAT & KO SYSTEM
-      // =========================================================================
-      function showToast(msg) {
-        const el = document.getElementById('toastMsg');
-        el.textContent = msg;
-        el.classList.remove('hidden');
-        clearTimeout(showToast._t);
-        showToast._t = setTimeout(() => el.classList.add('hidden'), 2200);
-      }
-
-      function pushKoFeed(killerHandle, victimHandle, bounty) {
-        state.koFeed.unshift({
-          id: `${Date.now()}-${Math.random()}`,
-          killer: killerHandle,
-          victim: victimHandle,
-          bounty: Math.max(0, Math.round(bounty)),
-          age: 0
-        });
-        if (state.koFeed.length > 3) state.koFeed.length = 3;
-      }
-
-      function spawnFloatingText(x, y, text, color = '#fde68a') {
-        if (state.floatingTexts.length > 90) state.floatingTexts.shift();
-        state.floatingTexts.push({
-          x,
-          y,
-          vy: -56,
-          text,
-          color,
-          life: 0.85,
-          maxLife: 0.85
+        state.tokens.set(bossId, boss);
+        state.bossSpawnTimer = 210;
+        sfxTierUp(3);
+        state.screenShake = Math.max(state.screenShake, 8);
+        showToast('👹 SHADOW BOSS appeared! Defeat it for massive bounty!');
+        state.shockwaves.push({
+          x: boss.x,
+          y: boss.y,
+          radius: 18,
+          maxRadius: 210,
+          alpha: 0.95,
+          color: '#a855f7'
         });
       }
 
@@ -695,390 +587,408 @@
             y: victim.y,
             vx: Math.cos(a) * spd,
             vy: Math.sin(a) * spd,
-            life: 0.7,
-            maxLife: 0.7,
-            color: i % 2 === 0 ? '#fb7185' : '#fde68a',
-            size: 3 + Math.random() * 3
+            life: 0.48,
+            maxLife: 0.48,
+            color: i % 2 === 0 ? '#fb7185' : '#fde047',
+            size: 2.6 + Math.random() * 2.5
           });
         }
 
-        if (state.combat.eliminationMode) {
+        if (victim.isBoss) {
           victim.koState = 'eliminated';
-          victim.score = 0;
+          state.tokens.delete(victim.id);
+          showToast(`🏆 SHADOW BOSS defeated by ${killer ? killer.handle : 'Arena'}!`);
+        } else if (state.combat.eliminationMode) {
+          victim.koState = 'eliminated';
         } else {
           victim.koState = 'respawning';
-          victim.respawnTimer = 3.5;
-          victim.score = 0;
-          victim.vx = 0;
-          victim.vy = 0;
+          victim.respawnTimer = 4.0;
         }
       }
 
-      function applyCombatClash(a, b, relSpeed, impactX, impactY) {
+      function upsertToken(ev) {
+        if (!ev || typeof ev !== 'object') return;
+        const type = String(ev.type || 'join').toLowerCase();
+        const rawUser = ev.user || ev.username || ev.uniqueId || ev.nickname || 'viewer';
+        const handle = sanitizeHandle(rawUser);
+        const id = String(ev.userId || handle).toLowerCase();
+
+        state.stats.totalEvents += 1;
+        let token = state.tokens.get(id);
+
+        if (!token) {
+          if (state.tokens.size >= MAX_TOKENS) {
+            let lowest = null;
+            for (const t of state.tokens.values()) {
+              if (!t.isBoss && (!lowest || t.score < lowest.score)) lowest = t;
+            }
+            if (lowest) state.tokens.delete(lowest.id);
+          }
+          const initialScore = Math.max(10, Number(ev.score) || 20);
+          const margin = 40;
+          token = {
+            id,
+            handle,
+            monogram: handle.replace(/^@/, '').slice(0, 2).toUpperCase() || '??',
+            avatarUrl: sanitizeAvatarUrl(ev.avatarUrl || ev.profilePictureUrl || ''),
+            color: colorFromId(id),
+            score: initialScore,
+            baseScore: initialScore,
+            tier: getSizeTier(initialScore),
+            weaponStyle: 'default',
+            isBoss: false,
+            kos: 0,
+            streak: 0,
+            radius: computeRadius(initialScore),
+            koState: 'alive',
+            respawnTimer: 0,
+            dashCooldown: 0,
+            findPulse: 0,
+            x: margin + Math.random() * Math.max(20, state.width - margin * 2),
+            y: 160 + Math.random() * Math.max(40, state.height - 260),
+            vx: (Math.random() - 0.5) * 160,
+            vy: (Math.random() - 0.5) * 160,
+            pulse: 1.0,
+            flash: 0.6
+          };
+          state.tokens.set(id, token);
+        } else if (ev.avatarUrl && !token.avatarUrl) {
+          token.avatarUrl = sanitizeAvatarUrl(ev.avatarUrl);
+        }
+
+        const mult = state.chanceSecondsLeft > 0 ? 2 : 1;
+        if (type === 'gift') {
+          const coins = Math.max(1, Number(ev.coins || ev.diamondCount || 10));
+          const delta = coins * mult;
+          token.score += delta;
+          token.baseScore = Math.max(token.baseScore, token.score * 0.5);
+          token.radius = computeRadius(token.score);
+          token.pulse = 1.0;
+          token.flash = 1.0;
+          checkTierUp(token);
+          if (coins >= 30) {
+            sfxGiftBurst();
+            state.shockwaves.push({
+              x: token.x,
+              y: token.y,
+              radius: token.radius,
+              maxRadius: token.radius + Math.min(180, 70 + coins * 0.15),
+              alpha: 0.9,
+              color: '#f5c84c'
+            });
+          }
+          spawnFloatingText(token.x, token.y - token.radius - 4, `+${delta}`, '#fde047');
+        } else if (type === 'like') {
+          const count = Math.max(1, Number(ev.count || 5));
+          token.score += count * mult;
+          token.radius = computeRadius(token.score);
+          token.pulse = 0.8;
+          checkTierUp(token);
+        } else if (type === 'share' || type === 'follow') {
+          const bonus = 15 * mult;
+          token.score += bonus;
+          token.radius = computeRadius(token.score);
+          token.pulse = 1.0;
+          checkTierUp(token);
+        } else if (type === 'chat' || type === 'comment') {
+          const msg = String(ev.comment || ev.text || ev.message || '').trim().toLowerCase();
+          if (msg.startsWith('!find')) {
+            token.findPulse = 3.0;
+          } else if (msg.startsWith('!katana')) {
+            token.weaponStyle = 'katana';
+          } else if (msg.startsWith('!scythe')) {
+            token.weaponStyle = 'scythe';
+          } else if (msg.startsWith('!blade')) {
+            token.weaponStyle = 'default';
+          } else if (msg.startsWith('!dash') && token.dashCooldown <= 0 && token.koState === 'alive') {
+            token.dashCooldown = 10;
+            let nearest = null;
+            let bestDist = Infinity;
+            for (const other of state.tokens.values()) {
+              if (other.id === token.id || other.koState !== 'alive') continue;
+              const d = Math.hypot(other.x - token.x, other.y - token.y);
+              if (d < bestDist) { bestDist = d; nearest = other; }
+            }
+            if (nearest) {
+              const dx = nearest.x - token.x;
+              const dy = nearest.y - token.y;
+              const len = Math.hypot(dx, dy) || 1;
+              token.vx += (dx / len) * 380;
+              token.vy += (dy / len) * 380;
+              token.pulse = 1.0;
+            }
+          }
+        }
+
+        if (token.score > state.stats.allTimeTopScore) {
+          state.stats.allTimeTopScore = Math.round(token.score);
+        }
+      }
+
+      function applyCombatClash(a, b, impactSpeed, hitX, hitY) {
         if (a.koState !== 'alive' || b.koState !== 'alive') return;
         const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
-        if ((state.pairCooldowns.get(pairKey) || 0) > 0) return;
+        if (state.pairCooldowns.has(pairKey)) return;
         state.pairCooldowns.set(pairKey, state.combat.hitCooldown);
 
-        const chanceMult = state.chanceSecondsLeft > 0 ? 2.0 : 1.0;
-        const speedFactor = Math.min(3.5, relSpeed / 85);
-        const sizeRatioA = Math.max(0.65, Math.min(1.85, a.radius / b.radius));
-        const sizeRatioB = Math.max(0.65, Math.min(1.85, b.radius / a.radius));
+        const chanceMult = state.chanceSecondsLeft > 0 ? 2 : 1;
+        const baseDmg = Math.max(2, Math.round((impactSpeed / 55) * 4 * state.combat.damageMultiplier * chanceMult));
 
-        // Both tokens take impact damage, weighted by opponent size/power & relative speed
-        const dmgToB = Math.max(2, Math.round(12 * speedFactor * sizeRatioA * state.combat.damageMultiplier * chanceMult));
-        const dmgToA = Math.max(2, Math.round(12 * speedFactor * sizeRatioB * state.combat.damageMultiplier * chanceMult));
+        const dmgToB = Math.max(1, Math.round(baseDmg * (1 + (a.tier || 0) * 0.25)));
+        const dmgToA = Math.max(1, Math.round(baseDmg * (1 + (b.tier || 0) * 0.25)));
 
-        const drainedFromB = Math.min(b.score, dmgToB);
-        const drainedFromA = Math.min(a.score, dmgToA);
+        const actualB = Math.min(b.score, dmgToB);
+        const actualA = Math.min(a.score, dmgToA);
 
-        b.score -= drainedFromB;
-        a.score -= drainedFromA;
+        b.score -= actualB;
+        a.score -= actualA;
 
-        // Bounty/steal awarded to the opposing striker
-        const stealRate = Math.min(1, Math.max(0, state.combat.stealPercent)) * chanceMult;
-        const stealToA = Math.round(drainedFromB * stealRate);
-        const stealToB = Math.round(drainedFromA * stealRate);
-        a.score += stealToA;
-        b.score += stealToB;
+        const stealFromB = Math.round(actualB * state.combat.stealPercent);
+        const stealFromA = Math.round(actualA * state.combat.stealPercent);
+        a.score += stealFromB;
+        b.score += stealFromA;
 
         a.radius = computeRadius(a.score);
         b.radius = computeRadius(b.score);
-        a.flash = Math.max(a.flash, 0.55);
-        b.flash = Math.max(b.flash, 0.55);
+        a.flash = 0.7;
+        b.flash = 0.7;
 
-        sfxHit(relSpeed, Math.max(a.radius, b.radius));
-        if ((a.tier || 0) >= 1 && (b.tier || 0) >= 1) {
+        if ((a.tier || 0) > 0 || (b.tier || 0) > 0) {
           sfxBladeClash();
         }
-        if (a.radius >= 32 && b.radius >= 32) {
-          state.screenShake = Math.max(state.screenShake, 6);
-        }
+        sfxHit(impactSpeed, Math.max(a.radius, b.radius));
 
-        spawnFloatingText(impactX + 12, impactY - 8, `-${drainedFromB}`, '#fda4af');
-        spawnFloatingText(impactX - 12, impactY + 10, `-${drainedFromA}`, '#fcd34d');
-
-        // Hit sparks
-        for (let i = 0; i < 6; i++) {
-          const ang = Math.random() * Math.PI * 2;
-          const spd = 70 + Math.random() * 140;
-          state.particles.push({
-            x: impactX,
-            y: impactY,
-            vx: Math.cos(ang) * spd,
-            vy: Math.sin(ang) * spd,
-            life: 0.32,
-            maxLife: 0.32,
-            color: i % 2 === 0 ? '#fde047' : '#fb7185',
-            size: 2.2 + Math.random() * 2
-          });
-        }
+        spawnFloatingText(hitX, hitY - 6, `-${Math.max(actualA, actualB)}`, '#fda4af');
 
         if (b.score <= 0) handleKnockout(b, a);
         if (a.score <= 0) handleKnockout(a, b);
       }
 
-      function upsertToken(event) {
-        const type = String(event.type || 'join').toLowerCase();
-        const handle = sanitizeHandle(event.user || event.uniqueId || event.nickname || 'viewer');
-        const id = handle.toLowerCase();
-        const avatarUrl = sanitizeAvatarUrl(event.avatarUrl || event.profilePictureUrl || '');
-        const rawDelta = Number(event.coins ?? event.diamondCount ?? event.score ?? event.count ?? 0);
-        const multiplier = state.chanceSecondsLeft > 0 ? 2 : 1;
-
-        let scoreDelta = 0;
-        if (type === 'gift') {
-          scoreDelta = Math.max(25, (Number.isFinite(rawDelta) ? rawDelta : 50) * multiplier);
-        } else if (type === 'share') {
-          scoreDelta = 15 * multiplier;
-        } else if (type === 'like') {
-          scoreDelta = Math.max(1, (Number.isFinite(rawDelta) ? rawDelta : 5)) * multiplier;
-        } else if (type === 'chat') {
-          scoreDelta = 3 * multiplier;
-        } else {
-          scoreDelta = Math.max(0, rawDelta);
-        }
-
-        state.stats.totalEvents += 1;
-
-        let token = state.tokens.get(id);
-        if (!token) {
-          if (state.tokens.size >= MAX_TOKENS) {
-            let lowestKey = null;
-            let lowestScore = Infinity;
-            for (const [k, t] of state.tokens.entries()) {
-              if (t.score < lowestScore) {
-                lowestScore = t.score;
-                lowestKey = k;
-              }
-            }
-            if (lowestKey) {
-              state.tokens.delete(lowestKey);
-            }
-          }
-
-          const angle = Math.random() * Math.PI * 2;
-          const dist = Math.random() * Math.min(state.width, state.height) * 0.25;
-          const x = state.width * 0.5 + Math.cos(angle) * dist;
-          const y = state.height * 0.52 + Math.sin(angle) * dist;
-          const initialScore = Math.max(25, scoreDelta);
-
-          token = {
-            id,
-            handle,
-            monogram: handle.replace(/^@/, '').slice(0, 2).toUpperCase() || 'VK',
-            avatarUrl,
-            color: colorFromId(id),
-            score: initialScore,
-            baseScore: initialScore,
-            tier: getSizeTier(initialScore),
-            kos: 0,
-            streak: 0,
-            radius: computeRadius(initialScore),
-            koState: 'alive', // 'alive' | 'respawning' | 'eliminated'
-            respawnTimer: 0,
-            x,
-            y,
-            vx: (Math.random() - 0.5) * 210,
-            vy: (Math.random() - 0.5) * 210,
-            pulse: 1.0,
-            flash: type === 'gift' ? 1.0 : 0.35
-          };
-          state.tokens.set(id, token);
-        } else {
-          // Gifts/re-joins can buy back eliminated or respawning tokens
-          if (token.koState !== 'alive' && (type === 'gift' || type === 'join')) {
-            token.koState = 'alive';
-            token.respawnTimer = 0;
-            token.score = Math.max(30, scoreDelta);
-            showToast(`Buy-back! ${token.handle} rejoined the rumble.`);
-          } else {
-            token.score += scoreDelta;
-          }
-          token.baseScore = Math.max(token.baseScore, token.score);
-          token.radius = computeRadius(token.score);
-          checkTierUp(token);
-          if (avatarUrl) token.avatarUrl = avatarUrl;
-          token.pulse = 1.0;
-          token.flash = type === 'gift' ? 1.0 : 0.45;
-        }
-
-        if (token.score > state.stats.allTimeTopScore) {
-          state.stats.allTimeTopScore = token.score;
-        }
-
-        if (type === 'gift') {
-          sfxGiftBurst();
-          const power = Math.min(540, 220 + Math.sqrt(scoreDelta) * 18);
-          state.shockwaves.push({
-            x: token.x,
-            y: token.y,
-            radius: token.radius,
-            maxRadius: token.radius + 135,
-            alpha: 0.85,
-            color: '#fbbf24'
-          });
-
-          for (const other of state.tokens.values()) {
-            if (other.id === token.id || other.koState !== 'alive') continue;
-            const dx = other.x - token.x;
-            const dy = other.y - token.y;
-            const dist = Math.hypot(dx, dy);
-            if (dist > 0 && dist < 190) {
-              const falloff = 1 - dist / 190;
-              other.vx += (dx / dist) * power * falloff;
-              other.vy += (dy / dist) * power * falloff;
-            }
-          }
-
-          for (let i = 0; i < 10; i++) {
-            const a = (Math.PI * 2 * i) / 10 + Math.random() * 0.3;
-            const spd = 80 + Math.random() * 140;
-            state.particles.push({
-              x: token.x,
-              y: token.y,
-              vx: Math.cos(a) * spd,
-              vy: Math.sin(a) * spd,
-              life: 0.55,
-              maxLife: 0.55,
-              color: i % 2 === 0 ? '#fde68a' : '#c084fc',
-              size: 2.5 + Math.random() * 2.5
-            });
-          }
-        }
-
-        if (type === 'chance') {
-          triggerChanceEvent(Number(event.duration) || 12);
-        }
-
-        if (state.stats.totalEvents % 12 === 0) {
-          savePersistentStats();
-        }
-      }
-
-      function enqueueEvent(event) {
-        if (!event || typeof event !== 'object') return;
-        state.spawnQueue.push(event);
-      }
-
-      function drainSpawnQueue(budget = 16) {
-        let processed = 0;
-        while (processed < budget && state.spawnQueue.length > 0) {
-          const ev = state.spawnQueue.shift();
-          upsertToken(ev);
-          processed += 1;
-        }
-      }
-
       // =========================================================================
-      // 5. FIXED-TIMESTEP 2D PHYSICS, COMBAT & COLLISIONS
+      // 1C. CORE HELPERS, QUEUE & PHYSICS (Restored & Hardened)
       // =========================================================================
+      function sanitizeHandle(raw) {
+        const cleaned = String(raw || 'viewer').replace(/[^\w@.-]/g, '').slice(0, 20);
+        return cleaned || 'viewer';
+      }
+
+      function sanitizeAvatarUrl(url) {
+        const s = String(url || '').trim();
+        if (s.startsWith('https://') || s.startsWith('http://')) return s;
+        return '';
+      }
+
+      function colorFromId(id) {
+        let hash = 0;
+        for (let i = 0; i < id.length; i++) {
+          hash = (hash * 31 + id.charCodeAt(i)) | 0;
+        }
+        const hue = Math.abs(hash) % 360;
+        return `hsl(${hue}, 68%, 46%)`;
+      }
+
+      function computeRadius(score) {
+        const s = Math.max(0, Number(score) || 0);
+        return Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, MIN_RADIUS + Math.sqrt(s) * 0.48));
+      }
+
+      function getSizeTier(score) {
+        if (score >= 10000) return 3;
+        if (score >= 2000) return 2;
+        if (score >= 500) return 1;
+        return 0;
+      }
+
+      function checkTierUp(token) {
+        const newTier = getSizeTier(token.score);
+        if (newTier > (token.tier || 0)) {
+          token.tier = newTier;
+          sfxTierUp(newTier);
+          state.screenShake = Math.max(state.screenShake, newTier >= 3 ? 7 : 4);
+          const labels = ['', 'GIANT', 'WARLORD', 'TITAN'];
+          showToast(`⚔️ ${token.handle} reached ${labels[newTier]} Tier!`);
+        }
+      }
+
+      function getAvatarRecord(url) {
+        if (!url) return null;
+        if (avatarImageCache.has(url)) return avatarImageCache.get(url);
+        const rec = { img: new Image(), status: 'loading' };
+        rec.img.crossOrigin = 'anonymous';
+        rec.img.onload = () => { rec.status = 'ready'; };
+        rec.img.onerror = () => { rec.status = 'error'; };
+        rec.img.src = url;
+        avatarImageCache.set(url, rec);
+        return rec;
+      }
+
+      function spawnFloatingText(x, y, text, color) {
+        if (state.floatingTexts.length > 60) state.floatingTexts.shift();
+        state.floatingTexts.push({ x, y, vy: -38, text, color, life: 0.9, maxLife: 0.9 });
+      }
+
+      function pushKoFeed(killer, victim, bounty) {
+        state.koFeed.unshift({ id: Date.now() + Math.random(), killer, victim, bounty, age: 0 });
+        if (state.koFeed.length > 4) state.koFeed.pop();
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toastMsg');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+      }
+
+      function enqueueEvent(ev) {
+        if (!ev || typeof ev !== 'object') return;
+        if (state.spawnQueue.length > 400) state.spawnQueue.shift();
+        state.spawnQueue.push(ev);
+      }
+
+      function drainSpawnQueue(maxPerFrame = 18) {
+        let count = 0;
+        while (state.spawnQueue.length > 0 && count < maxPerFrame) {
+          upsertToken(state.spawnQueue.shift());
+          count += 1;
+        }
+      }
+
+      function savePersistentStats() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            stats: state.stats,
+            roundDuration: state.roundDuration
+          }));
+          const r = document.getElementById('statRounds');
+          const k = document.getElementById('statKos');
+          const e = document.getElementById('statEvents');
+          if (r) r.textContent = state.stats.roundsCompleted;
+          if (k) k.textContent = state.stats.totalKos;
+          if (e) e.textContent = state.stats.totalEvents;
+        } catch (_) {}
+      }
+
+      function loadPersistentStats() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed.stats) Object.assign(state.stats, parsed.stats);
+            if (typeof parsed.roundDuration === 'number' && parsed.roundDuration >= 30) {
+              state.roundDuration = Math.floor(parsed.roundDuration);
+              state.roundSecondsLeft = state.roundDuration;
+            }
+          }
+        } catch (_) {}
+        savePersistentStats();
+      }
+
       function stepPhysics(dt) {
-        const isSuddenDeath = state.roundSecondsLeft <= 60;
-        const shrinkFactor = isSuddenDeath ? Math.min(1, (60 - state.roundSecondsLeft) / 60) : 0;
-        const padTop = 144 + shrinkFactor * 48;
-        const padBottom = 86 + shrinkFactor * 36;
-        const padSide = 10 + shrinkFactor * Math.min(86, state.width * 0.16);
-        const damping = Math.pow(0.88, dt * 60);
+        // Decay screen shake
+        state.screenShake = Math.max(0, state.screenShake - dt * 18);
 
-        state.screenShake = Math.max(0, state.screenShake - dt * 24);
-
-        // Decay per-pair hit cooldowns
-        for (const [key, rem] of state.pairCooldowns.entries()) {
-          const next = rem - dt;
-          if (next <= 0) state.pairCooldowns.delete(key);
-          else state.pairCooldowns.set(key, next);
+        // Decay pair hit cooldowns
+        for (const [k, cd] of state.pairCooldowns.entries()) {
+          if (cd - dt <= 0) state.pairCooldowns.delete(k);
+          else state.pairCooldowns.set(k, cd - dt);
         }
 
-        const list = [];
+        // Compute arena bounds (shrinks in Sudden Death final 60s)
+        const sf = state.roundSecondsLeft <= 60 ? Math.min(1, (60 - state.roundSecondsLeft) / 60) : 0;
+        const padTop = 144 + sf * 48;
+        const padBottom = 86 + sf * 36;
+        const padSide = 10 + sf * Math.min(86, state.width * 0.16);
+        const minX = padSide;
+        const maxX = state.width - padSide;
+        const minY = padTop;
+        const maxY = state.height - padBottom;
+
+        const alive = [];
         for (const t of state.tokens.values()) {
           if (t.koState === 'respawning') {
             t.respawnTimer -= dt;
             if (t.respawnTimer <= 0) {
               t.koState = 'alive';
-              t.score = Math.max(25, Math.round(t.baseScore * 0.35));
+              t.score = 25;
               t.radius = computeRadius(t.score);
-              t.x = state.width * (0.2 + Math.random() * 0.6);
-              t.y = state.height * (0.35 + Math.random() * 0.45);
-              t.vx = (Math.random() - 0.5) * 220;
-              t.vy = (Math.random() - 0.5) * 220;
+              t.x = minX + Math.random() * Math.max(10, maxX - minX);
+              t.y = minY + Math.random() * Math.max(10, maxY - minY);
+              t.vx = (Math.random() - 0.5) * 180;
+              t.vy = (Math.random() - 0.5) * 180;
               t.pulse = 1.0;
             }
             continue;
           }
-          if (t.koState === 'eliminated') continue;
-          list.push(t);
-        }
-
-        // Integrate velocities & soft center attraction so crowd stays lively
-        for (let i = 0; i < list.length; i++) {
-          const t = list[i];
-          const toCenterX = state.width * 0.5 - t.x;
-          const toCenterY = state.height * 0.56 - t.y;
-          t.vx += toCenterX * 0.28 * dt;
-          t.vy += toCenterY * 0.28 * dt;
-
-          t.vx *= damping;
-          t.vy *= damping;
-
-          const speed = Math.hypot(t.vx, t.vy);
-          const maxSpeed = 500;
-          if (speed > maxSpeed) {
-            t.vx = (t.vx / speed) * maxSpeed;
-            t.vy = (t.vy / speed) * maxSpeed;
-          }
+          if (t.koState !== 'alive') continue;
 
           t.x += t.vx * dt;
           t.y += t.vy * dt;
+          t.vx *= 0.996;
+          t.vy *= 0.996;
 
-          if (t.x - t.radius < padSide) {
-            t.x = padSide + t.radius;
-            t.vx = Math.abs(t.vx) * 0.82;
-          } else if (t.x + t.radius > state.width - padSide) {
-            t.x = state.width - padSide - t.radius;
-            t.vx = -Math.abs(t.vx) * 0.82;
-          }
-
-          if (t.y - t.radius < padTop) {
-            t.y = padTop + t.radius;
-            t.vy = Math.abs(t.vy) * 0.82;
-          } else if (t.y + t.radius > state.height - padBottom) {
-            t.y = state.height - padBottom - t.radius;
-            t.vy = -Math.abs(t.vy) * 0.82;
-          }
+          if (t.x - t.radius < minX) { t.x = minX + t.radius; t.vx = Math.abs(t.vx) * 0.9; }
+          if (t.x + t.radius > maxX) { t.x = maxX - t.radius; t.vx = -Math.abs(t.vx) * 0.9; }
+          if (t.y - t.radius < minY) { t.y = minY + t.radius; t.vy = Math.abs(t.vy) * 0.9; }
+          if (t.y + t.radius > maxY) { t.y = maxY - t.radius; t.vy = -Math.abs(t.vy) * 0.9; }
 
           t.pulse = Math.max(0, t.pulse - dt * 1.9);
           t.flash = Math.max(0, t.flash - dt * 2.2);
+          t.dashCooldown = Math.max(0, (t.dashCooldown || 0) - dt);
+          t.findPulse = Math.max(0, (t.findPulse || 0) - dt);
+          alive.push(t);
         }
 
-        // Spatial Grid Partitioning for smooth 60 FPS with 250–300+ tokens
-        const cellSize = MAX_RADIUS * 2 + 6;
+        // Spatial-grid collision detection
+        const cellSize = MAX_RADIUS * 2 + 12;
         const grid = new Map();
-        for (let i = 0; i < list.length; i++) {
-          const t = list[i];
-          const cx = Math.floor(t.x / cellSize);
-          const cy = Math.floor(t.y / cellSize);
-          const key = `${cx},${cy}`;
+        for (let i = 0; i < alive.length; i++) {
+          const t = alive[i];
+          const key = `${Math.floor(t.x / cellSize)},${Math.floor(t.y / cellSize)}`;
           let bucket = grid.get(key);
-          if (!bucket) {
-            bucket = [];
-            grid.set(key, bucket);
-          }
-          bucket.push(i);
+          if (!bucket) { bucket = []; grid.set(key, bucket); }
+          bucket.push(t);
         }
 
-        // Circle-circle impulse, separation & combat point drain (neighbor cells only)
-        for (let i = 0; i < list.length; i++) {
-          const a = list[i];
+        for (let i = 0; i < alive.length; i++) {
+          const a = alive[i];
           const cx = Math.floor(a.x / cellSize);
           const cy = Math.floor(a.y / cellSize);
           for (let ox = -1; ox <= 1; ox++) {
             for (let oy = -1; oy <= 1; oy++) {
               const bucket = grid.get(`${cx + ox},${cy + oy}`);
               if (!bucket) continue;
-              for (let k = 0; k < bucket.length; k++) {
-                const j = bucket[k];
-                if (j <= i) continue;
-                const b = list[j];
+              for (let j = 0; j < bucket.length; j++) {
+                const b = bucket[j];
+                if (a.id >= b.id) continue;
                 const dx = b.x - a.x;
                 const dy = b.y - a.y;
                 const minDist = a.radius + b.radius;
                 const distSq = dx * dx + dy * dy;
-                if (distSq >= minDist * minDist) continue;
-
-                const dist = Math.sqrt(distSq) || 0.001;
+                if (distSq >= minDist * minDist || distSq === 0) continue;
+                const dist = Math.sqrt(distSq);
                 const nx = dx / dist;
                 const ny = dy / dist;
-                const overlap = minDist - dist;
-
-                const massA = a.radius * a.radius;
-                const massB = b.radius * b.radius;
-                const invMassSum = 1 / (massA + massB);
-
-                const corrA = overlap * (massB * invMassSum) * 0.65;
-                const corrB = overlap * (massA * invMassSum) * 0.65;
-                a.x -= nx * corrA;
-                a.y -= ny * corrA;
-                b.x += nx * corrB;
-                b.y += ny * corrB;
+                const overlap = (minDist - dist) * 0.5;
+                a.x -= nx * overlap;
+                a.y -= ny * overlap;
+                b.x += nx * overlap;
+                b.y += ny * overlap;
 
                 const rvx = b.vx - a.vx;
                 const rvy = b.vy - a.vy;
-                const velAlongNormal = rvx * nx + rvy * ny;
-                const relSpeed = Math.hypot(rvx, rvy);
-
-                if (velAlongNormal < 0) {
-                  const restitution = 0.68;
-                  const impulse = (-(1 + restitution) * velAlongNormal) * (massA * massB * invMassSum);
-                  a.vx -= (impulse / massA) * nx;
-                  a.vy -= (impulse / massA) * ny;
-                  b.vx += (impulse / massB) * nx;
-                  b.vy += (impulse / massB) * ny;
-
-                  if (relSpeed >= MIN_IMPACT_SPEED) {
-                    const impactX = (a.x * b.radius + b.x * a.radius) / (a.radius + b.radius);
-                    const impactY = (a.y * b.radius + b.y * a.radius) / (a.radius + b.radius);
-                    applyCombatClash(a, b, relSpeed, impactX, impactY);
+                const relVelAlongNormal = rvx * nx + rvy * ny;
+                if (relVelAlongNormal < 0) {
+                  const impulse = -1.75 * relVelAlongNormal * 0.5;
+                  a.vx -= impulse * nx;
+                  a.vy -= impulse * ny;
+                  b.vx += impulse * nx;
+                  b.vy += impulse * ny;
+                  const impactSpeed = Math.abs(relVelAlongNormal);
+                  if (impactSpeed >= MIN_IMPACT_SPEED) {
+                    applyCombatClash(a, b, impactSpeed, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
                   }
                 }
               }
@@ -1086,7 +996,7 @@
           }
         }
 
-        // Floating combat texts
+        // Update floating texts, KO feed, shockwaves & particles
         for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
           const ft = state.floatingTexts[i];
           ft.y += ft.vy * dt;
@@ -1182,8 +1092,18 @@
             ctx.save();
             ctx.beginPath();
             ctx.arc(t.x, t.y, r + 5, nowSec * 1.8, nowSec * 1.8 + Math.PI * 1.35);
-            ctx.strokeStyle = (t.tier || 0) >= 3 ? '#fb7185' : '#f5c84c';
-            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = t.isBoss ? '#a855f7' : (t.tier || 0) >= 3 ? '#fb7185' : '#f5c84c';
+            ctx.lineWidth = t.isBoss ? 4 : 2.5;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          if ((t.findPulse || 0) > 0) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, r + 10 + Math.sin(nowSec * 12) * 3, 0, Math.PI * 2);
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 3;
             ctx.stroke();
             ctx.restore();
           }
@@ -1286,7 +1206,7 @@
             ctx.strokeStyle = weaponColor;
             ctx.fillStyle = weaponColor;
 
-            if (tier >= 3) {
+            if (tier >= 3 && t.weaponStyle !== 'scythe' && t.weaponStyle !== 'katana') {
               // TITAN: glowing anime longsword halo
               ctx.lineWidth = 2;
               ctx.beginPath();
@@ -1298,14 +1218,14 @@
               ctx.fill();
               ctx.fillStyle = '#fde68a';
               ctx.fillRect(-4, 2, 8, 1.8);
-            } else if (tier === 2) {
+            } else if (tier === 2 || t.weaponStyle === 'scythe') {
               // WARLORD: curved energy scythe blade
               ctx.lineWidth = 2;
               ctx.beginPath();
               ctx.moveTo(-4, 4);
               ctx.quadraticCurveTo(0, -9, 7, -4);
               ctx.stroke();
-            } else if (tier === 1 || isLeader) {
+            } else if (tier === 1 || isLeader || t.weaponStyle === 'katana') {
               // GIANT: sleek dual katana
               ctx.lineWidth = 1.8;
               ctx.beginPath();
@@ -1469,21 +1389,27 @@
 
       function setConnStatus(label, tone = 'idle') {
         const badge = document.getElementById('connStatusBadge');
+        if (!badge) return;
         badge.textContent = label;
         badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full ' + (
-          tone === 'ok' ? 'bg-emerald-900/90 text-emerald-200 border border-emerald-400/40'
-          : tone === 'err' ? 'bg-rose-900/90 text-rose-200 border border-rose-400/40'
-          : 'bg-slate-800 text-slate-300'
+          tone === 'ok'
+            ? 'bg-emerald-900/80 text-emerald-200 border border-emerald-400/40'
+            : tone === 'err'
+              ? 'bg-rose-900/80 text-rose-200 border border-rose-400/40'
+              : 'bg-slate-800 text-slate-300'
         );
       }
 
-      function connectWebSocket() {
-        const url = document.getElementById('wsUrlInput').value.trim();
+      function connectWebSocket(manualUrl) {
+        const url = (manualUrl || document.getElementById('wsUrlInput').value || '').trim();
         if (!url) {
           showToast('Enter a ws:// or wss:// URL first.');
           return;
         }
+        state.wsUrl = url;
+        clearTimeout(state.wsReconnectTimer);
         if (state.ws) {
+          state.ws.onclose = null;
           state.ws.close();
           state.ws = null;
         }
@@ -1503,7 +1429,12 @@
             }
           };
           ws.onerror = () => setConnStatus('WS Error', 'err');
-          ws.onclose = () => setConnStatus('Disconnected', 'idle');
+          ws.onclose = () => {
+            setConnStatus('Reconnecting...', 'err');
+            state.wsReconnectTimer = setTimeout(() => {
+              if (state.wsUrl) connectWebSocket(state.wsUrl);
+            }, 3000);
+          };
           state.ws = ws;
         } catch (_) {
           setConnStatus('Invalid URL', 'err');
@@ -1666,6 +1597,7 @@
         document.getElementById('simJoinBtn').addEventListener('click', () => simulateJoin(8));
         document.getElementById('simGiftBtn').addEventListener('click', simulateGiftBurst);
         document.getElementById('simClashBtn').addEventListener('click', simulateClash);
+        document.getElementById('simBossBtn').addEventListener('click', spawnShadowBoss);
         const simWaveBtn = document.getElementById('simWaveBtn');
         if (simWaveBtn) simWaveBtn.addEventListener('click', simulateLikeShareWave);
         document.getElementById('resetRoundBtn').addEventListener('click', resetRound);
@@ -1848,6 +1780,17 @@
               }
             } else {
               state.roundSecondsLeft = Math.max(0, state.roundSecondsLeft - FIXED_DT);
+              state.bossSpawnTimer -= FIXED_DT;
+              if (state.bossSpawnTimer <= 0 && !state.tokens.has('shadow_boss')) {
+                spawnShadowBoss();
+              }
+              if (state.roundSecondsLeft <= 15 && state.roundSecondsLeft > 0) {
+                const sec = Math.ceil(state.roundSecondsLeft);
+                if (sec !== state.audio.lastBeatSec) {
+                  state.audio.lastBeatSec = sec;
+                  sfxHeartbeat();
+                }
+              }
               if (state.roundSecondsLeft === 0) {
                 state.stats.roundsCompleted += 1;
                 savePersistentStats();
