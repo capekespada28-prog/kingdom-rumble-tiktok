@@ -1623,14 +1623,14 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v3.1';
+      const VERSION = 'v3.2';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
-      const BOSS = { hard: 0.9, seconds: 60, perCrowdFighter: 225, smallRoom: 3500, minHp: 600, maxHp: 500000, reward: 300, finalBlow: 500,
+      const BOSS = { hard: 0.8, seconds: 60, perCrowdFighter: 225, smallRoom: 3500, minHp: 600, maxHp: 500000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
       // the boss wave: once per round, when the clock reaches `at`. Each boss gets `share` of a normal raid's HP.
-      const WAVE = { at: 420, seconds: 75, bigRoom: 20, share: { 2: 0.75, 3: 0.75 } };
+      const WAVE = { at: 420, seconds: 75, bigRoom: 20, share: { 2: 0.95, 3: 0.95 } };
       // one id each, so bosses never overwrite each other. [id, name, body color, ring color]
       const BOSSES = [['shadow_boss', 'SHADOW BOSS', '#581c87', '#e879f9'], ['crimson_boss', 'CRIMSON BOSS', '#881337', '#fb7185'], ['frost_boss', 'FROST BOSS', '#164e63', '#22d3ee']];
       // fairness: tune here
@@ -1638,6 +1638,9 @@
         upset: 0.2, upsetPart: 0.0025, upsetSteal: 0.3, kingSteal: 0.6,           // the smaller one can win a clash; hits on #1 pay double
         tapGuard: 4, tapDamage: 0.3, // for 4s after tapping, clashes take only 30%, so taps show up as HP
         dashSeconds: 0.7, dashSpeed: 340 };
+      // every 5 minutes of a round taps give more HP and hits do more damage: minutes 0-5, 5-10, 10-15
+      const HEAT = { every: 300, tap: [1, 1.25, 1.5], damage: [1, 1.15, 1.3] };
+      const heat = () => ENDLESS ? 0 : Math.max(0, Math.min(HEAT.tap.length - 1, Math.floor((state.roundDuration - state.timeLeft) / HEAT.every)));
       const IS_TEST = /test\.html$/i.test(window.location.pathname);
       // Everything is SAFE: only comments and 10 taps join, no bots, and gifts never act by themselves. The tester follows
       // the same rules as the live game. SANDBOX (old free-for-all rules with bots) needs test.html?sandbox=1.
@@ -2479,7 +2482,7 @@
         state.pairCooldowns.set(pairKey, now);
         if (state.pairCooldowns.size > 600) state.pairCooldowns.clear();
 
-        const mult = (state.chanceSecondsLeft > 0 ? 2 : 1) * state.combat.dmgMult * (state.packed ? 2 : 1);
+        const mult = (state.chanceSecondsLeft > 0 ? 2 : 1) * state.combat.dmgMult * (state.packed ? 2 : 1) * HEAT.damage[heat()];
         const dmg = Math.max(4, Math.round((impact * 0.08 + 6) * mult));
         const steal = Math.round(dmg * (state.combat.stealPct / 100));
 
@@ -2747,6 +2750,7 @@
         const rolled = Math.min(count, 2000); // roll these one by one; any beyond that count at the average, so nothing is lost
         for (let i = rolled; i > 0; i--) hp += TAP_HP[0] + Math.floor(Math.random() * (TAP_HP[1] - TAP_HP[0] + 1));
         hp = (hp + Math.round((count - rolled) * (TAP_HP[0] + TAP_HP[1]) / 2)) * mult;
+        hp = Math.round(hp * HEAT.tap[heat()]);
         t.tapUntil = performance.now() + FAIR.tapGuard * 1000;
         t.findPulse = 1.6;
         upsertToken({ userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, deltaScore: hp });
@@ -2870,7 +2874,11 @@
         sfxTierUp();
       }
 
+      let heatShown = 0;
       function manageBoss(elapsed) {
+        const level = heat();
+        if (level > heatShown && playerCount() > 0) announce(level === 1 ? '5 minutes in: hits are stronger!' : 'Final 5 minutes: hits are even stronger!');
+        heatShown = level;
         const mark = Math.floor((state.roundDuration - state.timeLeft) / BOSS_EVERY);
         if (state.timeLeft > WAVE.at) waveDone = false; // a new, reset or longer round
         else if (!waveDone && !ENDLESS && state.roundDuration >= WAVE.at + BOSS.notBeforeSec) {
@@ -3842,7 +3850,7 @@
         add('+1 comment', join(1)); add('+10 comments', join(10)); add('+50 comments', join(50));
         add('New viewer taps x10', () => { const id = `tapper${++n}`; enqueueEvent({ type: 'like', userId: id, handle: id, count: 10 }); });
         add('!dash', () => chat(any(), '!dash')); add('!find', () => chat(any(), '!find'));
-        group('Taps', `${TAP_HP[0]} to ${TAP_HP[1]} HP each, no limit, double in the last ${SHOWDOWN_SECONDS}s`, 'taps');
+        group('Taps', `${TAP_HP[0]} to ${TAP_HP[1]} HP each, no limit, more after 5 and 10 min, double in the last ${SHOWDOWN_SECONDS}s`, 'taps');
         add('Leader taps x15', () => tap(leader(), 15)); add('Smallest taps x15', () => tap(fighters().sort((a, b) => a.score - b.score)[0], 15));
         add('Everyone taps x15', () => fighters().forEach((t) => tap(t, 15))); add('Leader taps x1000', () => tap(leader(), 1000));
         group('Gifts', 'Plays a tune, then waits for the host. Never gives HP', 'gifts');

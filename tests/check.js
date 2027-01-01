@@ -123,6 +123,10 @@ const SMALL = [2700, 725, 275, 122];
     ...(file === 'test.html' ? [check('sandbox: a Rose gives guard and a small damage boost', async (p) => {
       await p.goto(`file://${dir}/${file}?sandbox=1`);
       return p.evaluate(() => { pump(1); gift('zed', 'Rose', 1); say('zed', 'hi'); pump(1); gift('zed', 'Rose', 1); pump(0.5); const a = __g.perks(), on = a.guard > 0 && a.power('zed') === 1.2; pump(12); const b = __g.perks(); return [on && !b.guard && b.power('zed') === 1, `damage x${a.power('zed')} after it ends`]; }); })] : []),
+    check('taps and hits grow every 5 minutes', (p) => p.evaluate(() => {
+      say('solo', 'hi'); pump(1); const s = __g.s, out = [];
+      for (const left of [800, 500, 200]) { s.timeLeft = left; pump(0.1); const a = hp('solo'); tap('solo', 20000); pump(0.2); out.push((hp('solo') - a) / 20000); [...s.tokens.values()].filter((t) => t.isBoss).forEach((t) => s.tokens.delete(t.id)); }
+      return [Math.abs(out[0] - 3) < 0.1 && Math.abs(out[1] - 3.75) < 0.1 && Math.abs(out[2] - 4.5) < 0.1, `average HP per tap: ${out.map((v) => v.toFixed(2)).join(', ')}`]; })),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {
