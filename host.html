@@ -37,7 +37,7 @@
 
 <h2>Game</h2>
 <div class="row">
-  <button id="next">Start next round</button>
+  <button id="next">Skip winners screen</button>
   <button id="boss">Call boss raid</button>
   <button id="pause">Pause &amp; chat (20s)</button>
 </div>
@@ -90,7 +90,7 @@
     const st = $('status');
     st.className = on ? (game.tikfinity ? 'ok' : 'bad') : 'bad';
     const text = on
-      ? `Connected to ${game.build} ${game.version}. ${game.players} in the game${game.waiting ? `, ${game.waiting} waiting` : ''}. ${game.tikfinity ? 'TikFinity is on.' : 'The game has no TikFinity connection.'}`
+      ? `Connected to ${game.build} ${game.version}. ${game.players} in the game${game.waiting ? `, ${game.waiting} waiting` : ''}. ${game.phase === 'PLAY' ? `Round ${Math.floor(game.timeLeft / 60)}:${String(game.timeLeft % 60).padStart(2, '0')}.` : 'Winners screen.'} ${game.tikfinity ? 'TikFinity is on.' : 'The game has no TikFinity connection.'}`
       : 'The game is not open in this browser. The buttons copy a command: paste it in your LIVE chat from your host account. The game link needs &host=yourusername.';
     if (st.textContent !== text) st.textContent = text;
     $('next').disabled = on && game.phase !== 'ROUND_END';

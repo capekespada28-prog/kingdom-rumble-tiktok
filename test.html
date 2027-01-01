@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.6';
+      const VERSION = 'v2.7';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -1657,7 +1657,6 @@
       const WISH_BAR = URL_PARAMS.get('bar') === '0' ? null : { left: 345, bottom: 445 };
       document.getElementById('arenaFrame').classList.toggle('wish-bar', !!WISH_BAR);
       const PAUSE_SECONDS = 20;
-      const HOST_WAIT = 120; // after the podium, wait this long for the host before starting anyway
       const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
 
       const MIN_RADIUS = 24;
@@ -2538,8 +2537,6 @@
       }
 
       // ---- host controls ----
-      let hostSeenAt = -1e9;
-      const hostActive = () => !!HOST_USER || performance.now() - hostSeenAt < 5000;
       function hostCommand(cmd, no) {
         if (cmd === 'do' || cmd === 'skip') {
           const i = no ? wishes.findIndex((w) => w.no === no) : 0;
@@ -2564,7 +2561,6 @@
         hostChannel.onmessage = (e) => {
           const m = e.data;
           if (!m || m.from !== 'host') return;
-          hostSeenAt = performance.now();
           if (m.cmd === 'hello') tellHost(); else hostCommand(m.cmd, Number(m.no) || 0);
         };
       }
@@ -3646,9 +3642,8 @@
         if (state.phase === 'ROUND_END') {
           holdEvents();
           const left = (state.endAt - performance.now()) / 1000;
-          const waitHost = left <= 0 && left > -HOST_WAIT && hostActive();
-          setText('podiumCountdown', waitHost ? 'The host starts the next round' : `Next round in ${Math.max(1, Math.ceil(left))}s...`);
-          if (left <= 0 && !waitHost) nextRound();
+          setText('podiumCountdown', `Next round in ${Math.max(1, Math.ceil(left))}s...`);
+          if (left <= 0) nextRound(); // always by itself; the host can only start it sooner
           requestAnimationFrame(tick);
           return; // arena stays frozen behind the podium
         }
