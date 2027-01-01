@@ -28,8 +28,8 @@ Each game file is self-contained, with Tailwind already compiled in. New utility
 - The boss is a timed raid that can't KO players. It must not overpower them early in a round.
 - No team battle mode.
 - **Safe mode:** never prompt for taps or gifts, never show coin prices, and never give power or rewards for them. No bots. Only comments join. `index.html` and any `?mode=live` page are always safe.
-- **Wishes:** a gift never acts by itself. It joins a list and the host picks Do it or Skip, because TikTok's rules forbid gifts that trigger automatic game actions. No wish may make the sender stronger. `GIFT_RULES` in the game and `RULES` in `host.html` must match the wish names in LIVE Studio.
-- **Host link:** `host.html` reaches the game by BroadcastChannel, which works only when both are in the same browser. When the game runs inside LIVE Studio, the owner types `!do`, `!skip`, `!next`, `!boss` or `!resume` in chat.
+- **Wishes:** a gift never acts by itself. It joins a list and the host picks Do it or Skip, because TikTok's rules forbid gifts that trigger automatic game actions. No wish may make the sender stronger: **Grow big** changes only the drawn size, never `t.r`, HP or damage. `GIFT_RULES` in the game and `RULES` in `host.html` must match the wish names in LIVE Studio.
+- **Host link:** `host.html` reaches the game by BroadcastChannel, which works only when both are in the same browser. When the game runs inside LIVE Studio, the owner types `!do`, `!skip`, `!next`, `!boss`, `!pause` or `!resume` in chat.
 - **Sandbox:** only `test.html` without `?mode=live`. Bots and fake viewers run there and nowhere else. `test.html?safe=1` previews the safe rules with the Bridge.
 - The overlay can't open TikTok's gift panel. The tappable gift bar seen on other streams is TikTok's own Viewer Wishes, set up in LIVE Studio.
 

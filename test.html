@@ -1619,7 +1619,7 @@
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
-      const VERSION = 'v1.8';
+      const VERSION = 'v1.9';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -1636,7 +1636,7 @@
       const GIFT_RULES = {
         weapon: { ids: [5655], names: ['rose'],         coins: 1,  label: 'Change weapon' },
         drop:   { ids: [],     names: ['finger heart'], coins: 5,  label: 'Drop weapons', seconds: 15 },
-        pause:  { ids: [],     names: [],               coins: 10, label: 'Pause & chat', seconds: 20 }
+        grow:   { ids: [],     names: [],               coins: 10, label: 'Grow big', seconds: 20 }
       };
       // giftId first, then giftName. A rule with no name yet matches its exact coin price.
       function resolveGiftRule(gift) {
@@ -1651,6 +1651,7 @@
       const HOST_USER = (URL_PARAMS.get('host') || '').replace(/^@/, '').toLowerCase();
       // LIVE Studio draws its wishes bar over this corner (logical px), so fighters stay out. ?bar=0 turns it off.
       const WISH_BAR = URL_PARAMS.get('bar') === '0' ? null : { left: 345, bottom: 445 };
+      const PAUSE_SECONDS = 20;
       const HOST_WAIT = 120; // after the podium, wait this long for the host before starting anyway
       const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
 
@@ -1986,7 +1987,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|SHOWDOWN|^New weapon/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|SHOWDOWN|^New (weapon|giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2465,7 +2466,15 @@
       // ---- wishes: gifts wait here until the host decides ----
       const wishes = [];
       const looks = new Map(); // userId -> weapon look, kept for the whole stream
+      const grows = new Map(); // userId -> seconds left as a giant
       let wishNo = 0;
+      // Giant is a look only: drawn bigger, while HP, damage and the hit area (t.r) stay the same.
+      function giantScale(t) {
+        const left = grows.get(t.id);
+        if (!left) return 1;
+        const ease = Math.min(1, left / 0.5, (GIFT_RULES.grow.seconds - left) / 0.5);
+        return 1 + Math.max(0, Math.min(1, 95 / t.r - 1)) * ease; // up to double, radius 95 at most
+      }
       function addWish(ev) {
         const count = Math.max(1, Number(ev.repeatCount) || 1);
         const total = Math.max(1, Number(ev.coins || ev.deltaScore) || (Number(ev.diamondCount) || 1) * count);
@@ -2490,8 +2499,10 @@
           announce(`New weapon look for ${w.who}!`);
         } else if (w.key === 'drop') {
           state.dropT = GIFT_RULES.drop.seconds;
-        } else if (w.key === 'pause') {
-          state.pauseT = GIFT_RULES.pause.seconds; state.pauseWho = w.who;
+        } else if (w.key === 'grow') {
+          grows.set(w.userId, GIFT_RULES.grow.seconds); // the time runs only while they are on screen
+          if (grows.size > 500) grows.delete(grows.keys().next().value);
+          announce(`New giant: ${w.who}!`);
         }
       }
 
@@ -2506,6 +2517,7 @@
         } else if (cmd === 'next') {
           if (state.phase === 'ROUND_END') nextRound();
         } else if (cmd === 'boss') queueBoss();
+        else if (cmd === 'pause') state.pauseT = PAUSE_SECONDS;
         else if (cmd === 'resume') state.pauseT = 0;
         tellHost();
       }
@@ -2527,7 +2539,7 @@
       }
       function hostBanner() {
         const el = $('hostBanner');
-        const text = state.pauseT > 0 ? `Paused: chatting with ${state.pauseWho} · ${Math.ceil(state.pauseT)}s`
+        const text = state.pauseT > 0 ? `Chat break · ${Math.ceil(state.pauseT)}s`
           : state.dropT > 0 ? `Weapons down! ${Math.ceil(state.dropT)}s` : '';
         el.classList.toggle('hidden', !text);
         if (text) setText('hostBanner', text);
@@ -2547,7 +2559,7 @@
 
           if (type === 'gift') { addWish(ev); continue; }
           if (type === 'chat' && HOST_USER && String(userId).toLowerCase() === HOST_USER) {
-            const c = /^!(do|skip|next|boss|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
+            const c = /^!(do|skip|next|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
             if (c) { hostCommand(c[1].toLowerCase()); continue; }
           }
 
@@ -2796,8 +2808,9 @@
         }
         // room for orbiting blades (r + 24) and for the name under the bubble
         const clampToken = (t) => {
-          const side = state.packed ? t.r + 1 : Math.max(t.r + 24, t.labelHalf || 0);
-          const reach = state.packed ? t.r + 1 : t.r + 24;
+          const r = t.r * giantScale(t);
+          const side = state.packed ? r + 1 : Math.max(r + 24, t.labelHalf || 0);
+          const reach = state.packed ? r + 1 : r + 24;
           const below = state.packed ? 1 : 48;
           if (t.x - side < minX) { t.x = minX + side; t.vx = Math.abs(t.vx) * 0.85; }
           if (t.x + side > maxX) { t.x = maxX - side; t.vx = -Math.abs(t.vx) * 0.85; }
@@ -2808,7 +2821,7 @@
               if (over < up) { t.x -= over; t.vx = -Math.abs(t.vx) * 0.85; } else { t.y += up; t.vy = Math.abs(t.vy) * 0.85; }
             }
           }
-          if (t.y + t.r + below > maxY) { t.y = maxY - t.r - below; t.vy = -Math.abs(t.vy) * 0.85; }
+          if (t.y + r + below > maxY) { t.y = maxY - r - below; t.vy = -Math.abs(t.vy) * 0.85; }
         };
 
         for (const t of list) {
@@ -3107,8 +3120,8 @@
         const nameFont = Math.max(Math.round(13 * s), Math.round(12 / state.zoom));
         const tokens = Array.from(state.tokens.values()).filter((t) => !t.bench)
           .sort((a, b) => Math.floor(a.r / 6) - Math.floor(b.r / 6) || (a.id < b.id ? -1 : 1)) // steady draw order;
-        for (const t of tokens) {
-          if (state.packed) { drawPacked(t); continue; }
+        const drawFighter = (t) => {
+          if (state.packed) { drawPacked(t); return; }
           if (t.trail) {
             ctx.fillStyle = '#fbbf24';
             for (let i = 0; i < t.trail.length - 2; i += 2) {
@@ -3134,7 +3147,10 @@
           }
           blit(label, t.x, y);
           blit(textSprite(fmtNum(t.score), nameFont, t.score <= 30 ? '#fda4af' : '#fde68a'), t.x, y + nameFont + 1);
-        }
+        };
+        const giants = [];
+        for (const t of tokens) if (grows.has(t.id)) giants.push(t); else drawFighter(t);
+        for (const t of giants) { const r = t.r; t.r = r * giantScale(t); drawFighter(t); t.r = r; }
 
         for (const z of state.bolts) {
           ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4;
@@ -3325,10 +3341,11 @@
         };
         add('Wish: weapon', gift('Rose', 1, 1));
         add('Wish: drop', gift('Finger Heart', 5, 1));
-        add('Wish: pause', gift('Third gift', 10, 1));
+        add('Wish: grow', gift('Third gift', 10, 1));
         add('Other gift', gift('Doughnut', 30, 1));
         add('Host: do it', () => hostCommand('do'));
         add('Host: skip', () => hostCommand('skip'));
+        add('Host: pause', () => hostCommand('pause'));
         add('Host: next round', () => hostCommand('next'));
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
       }
@@ -3533,6 +3550,11 @@
           return;
         }
         if (state.dropT > 0) state.dropT = Math.max(0, state.dropT - elapsed);
+        for (const [id, left] of grows) {
+          const t = state.tokens.get(id);
+          if (!t || t.bench) continue; // waits for them to be on screen
+          if (left > elapsed) grows.set(id, left - elapsed); else grows.delete(id);
+        }
         hostBanner();
         if (!ENDLESS && !state.timerPaused) {
           state.timeLeft = Math.max(0, state.timeLeft - elapsed);

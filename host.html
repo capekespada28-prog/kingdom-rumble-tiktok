@@ -39,7 +39,7 @@
 <div class="row">
   <button id="next">Start next round</button>
   <button id="boss">Call boss raid</button>
-  <button id="resume">End pause</button>
+  <button id="pause">Pause &amp; chat (20s)</button>
 </div>
 <p id="note" class="soft"></p>
 
@@ -51,12 +51,12 @@
   const RULES = {
     weapon: { ids: [5655], names: ['rose'],         coins: 1,  label: 'Change weapon' },
     drop:   { ids: [],     names: ['finger heart'], coins: 5,  label: 'Drop weapons' },
-    pause:  { ids: [],     names: [],               coins: 10, label: 'Pause & chat' }
+    grow:   { ids: [],     names: [],               coins: 10, label: 'Grow big' }
   };
   const SAY = {
     weapon: 'Say their name and the new look is theirs. Damage stays the same.',
     drop: 'Tell everyone weapons go away for 15 seconds.',
-    pause: 'The battle stops for 20 seconds. Ask them something.',
+    grow: 'They look like a giant for 20 seconds. HP and damage stay the same.',
     thanks: 'Not a wish. Thank them out loud.'
   };
   let game = null, gameAt = -1e9, channel = null, local = [], no = 0, drawn = '';
@@ -97,7 +97,8 @@
     $('next').className = on && game.phase === 'ROUND_END' ? 'main' : '';
     $('boss').disabled = on && (game.boss !== 'none' || game.phase !== 'PLAY');
     $('boss').textContent = on && game.boss === 'queued' ? 'Boss raid is coming' : on && game.boss === 'fighting' ? 'Boss raid is on' : 'Call boss raid';
-    $('resume').disabled = on && !game.pauseT;
+    $('pause').disabled = on && game.phase !== 'PLAY';
+    $('pause').textContent = on && game.pauseT ? `End pause (${game.pauseT}s)` : 'Pause & chat (20s)';
     const total = on ? game.total : local.length;
     $('count').textContent = total ? `(${total})` : '';
     $('empty').hidden = !!wishes.length;
@@ -123,7 +124,7 @@
   }
   $('next').onclick = () => send('next');
   $('boss').onclick = () => send('boss');
-  $('resume').onclick = () => send('resume');
+  $('pause').onclick = () => send(linked() && game.pauseT ? 'resume' : 'pause');
 
   // own TikFinity connection, so wishes show even when the game runs inside LIVE Studio
   const seen = new Set();
