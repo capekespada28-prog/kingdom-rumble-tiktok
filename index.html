@@ -463,7 +463,7 @@
 
       function computeRadius(score, isBoss = false) {
         if (isBoss) return MAX_RADIUS + 4;
-        const scaled = MIN_RADIUS + Math.sqrt(Math.max(0, score)) * 0.26;
+        const scaled = MIN_RADIUS + Math.sqrt(Math.max(0, score)) * 0.28;
         return Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, scaled));
       }
 
@@ -606,7 +606,7 @@
         savePersistentStats();
 
         const stolenKillPts = victim.kos || 0;
-        const bounty = Math.round(stolenKillPts * 15 + (victim.isBoss ? 1200 : 30));
+        const bounty = Math.round(stolenKillPts * 25 + (victim.isBoss ? 1500 : 120));
 
         if (killer) {
           killer.kos += 1 + stolenKillPts;
@@ -614,8 +614,8 @@
           killer.score += bounty;
           killer.r = computeRadius(killer.score, killer.isBoss);
           checkTierUp(killer);
-          spawnFloatingText(killer.x, killer.y - killer.r - 18, `+${fmtNum(bounty)} KP`, '#fbbf24', 12);
-          pushKoFeed(`${killer.handle} KO'd ${victim.handle} (+${1 + stolenKillPts}K)`);
+          spawnFloatingText(killer.x, killer.y - killer.r - 18, `+${fmtNum(bounty)} HP`, '#fbbf24', 12);
+          pushKoFeed(`${killer.handle} KO'd ${victim.handle} (+${fmtNum(bounty)})`);
         } else {
           pushKoFeed(`${victim.handle} was KO'd`);
         }
@@ -1055,6 +1055,7 @@
           ctx.stroke();
 
           // Name & remaining points below every bubble
+          // Name & remaining HP below every bubble (single number only)
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
           ctx.font = '700 8.5px Inter, sans-serif';
@@ -1063,8 +1064,7 @@
 
           ctx.font = '800 8.5px Inter, sans-serif';
           ctx.fillStyle = t.score <= 30 ? '#fda4af' : '#fde68a';
-          const koTag = t.kos > 0 ? ` · ${t.kos}K` : '';
-          ctx.fillText(`${fmtNum(t.score)}${koTag}`, t.x, t.y + t.r + 12);
+          ctx.fillText(fmtNum(t.score), t.x, t.y + t.r + 12);
         }
 
         // Particles
