@@ -5,6 +5,7 @@ Single-file HTML5 canvas game for TikTok LIVE. Viewers become fighting bubbles; 
 ## Files
 - `index.html`: the live build used for streaming. GitHub Pages serves it from `main`.
 - `test.html`: the tester build. **Make every change here first.**
+- `host.html`: private control window for the owner (wishes, next round, boss raid). Never shown on stream.
 - `kingdom_rumble_upgraded_edition.html`: old prototype, unused. Don't delete it without asking.
 
 Each game file is self-contained, with Tailwind already compiled in. New utility classes do nothing unless their CSS is added too.
@@ -17,24 +18,27 @@ Each game file is self-contained, with Tailwind already compiled in. New utility
 
 ## Running
 - Live link: `https://capekespada28-prog.github.io/kingdom-rumble-tiktok/index.html?mode=live`
-- URL options: `round=` seconds (default 900), `podium=` seconds (8), `max=` fighters, `packed=0` (no crowd mode), `lite=1` (lower resolution), `fps=1` (frame counter)
+- URL options: `round=` seconds (default 900), `podium=` seconds (8), `max=` fighters, `packed=0` (no crowd mode), `lite=1` (lower resolution), `fps=1` (frame counter), `host=` owner's TikTok username (enables chat commands), `bar=0` (let fighters use the wishes corner)
 - Events: WebSocket on port 21213, or `http://127.0.0.1:21214/event`
 
 ## Decisions
-- Rounds last 15 minutes: 30-second Titan Showdown, 8-second podium, automatic restart.
+- Rounds last 15 minutes: 30-second Titan Showdown, 8-second podium, then the host starts the next round. It restarts alone if no host window or `host=` is set, or after 2 minutes.
 - Combat: damage 0.6, steal 10%, hit cooldown 0.9s. Damage doubles in crowd mode.
 - Crowd mode turns on above 30 players and off at 24 or fewer.
 - The boss is a timed raid that can't KO players. It must not overpower them early in a round.
 - No team battle mode.
 - **Safe mode:** never prompt for taps or gifts, never show coin prices, and never give power or rewards for them. No bots. Only comments join. `index.html` and any `?mode=live` page are always safe.
-- **Sandbox:** only `test.html` without `?mode=live`. Gift effects (`GIFT_RULES`), bots and fake viewers run there and nowhere else. `test.html?safe=1` previews the safe rules with the Bridge.
+- **Wishes:** a gift never acts by itself. It joins a list and the host picks Do it or Skip, because TikTok's rules forbid gifts that trigger automatic game actions. No wish may make the sender stronger. `GIFT_RULES` in the game and `RULES` in `host.html` must match the wish names in LIVE Studio.
+- **Host link:** `host.html` reaches the game by BroadcastChannel, which works only when both are in the same browser. When the game runs inside LIVE Studio, the owner types `!do`, `!skip`, `!next`, `!boss` or `!resume` in chat.
+- **Sandbox:** only `test.html` without `?mode=live`. Bots and fake viewers run there and nowhere else. `test.html?safe=1` previews the safe rules with the Bridge.
 - The overlay can't open TikTok's gift panel. The tappable gift bar seen on other streams is TikTok's own Viewer Wishes, set up in LIVE Studio.
 
 ## Testing
 Use Playwright with a fake WebSocket. Check more than page errors:
 - fighters still hit and KO each other at 2, 18, 30+ and 60+ players (a spacing force once stopped all fights)
 - the header and bubble sizes don't flicker on load or in crowd mode
-- a short round (`round=40`) reaches the podium and restarts
+- a short round (`round=40`) reaches the podium and restarts, with and without the host window
+- gifts change nothing until the host approves, and viewers can't use the host commands
 - no tap or gift prompt shows in any state, including the podium
 
 ## Ideas not built yet

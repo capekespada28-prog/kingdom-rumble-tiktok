@@ -1500,6 +1500,8 @@
 
       <div id="toastMsg" class="hud-chrome hidden absolute bottom-[32%] left-1/2 -translate-x-1/2 z-30 glass-pill rounded-full px-4 py-1.5 text-xs font-semibold text-amber-100 whitespace-nowrap pointer-events-none"></div>
 
+      <div id="hostBanner" class="hidden absolute inset-x-6 z-30 glass-pill rounded-2xl px-4 py-3 text-center text-[22px] font-black text-amber-200 pointer-events-none truncate" style="bottom:calc(var(--arena-bottom-pad) + 16px)"></div>
+
       <div id="welcome" class="hidden absolute inset-x-6 z-30 glass-pill rounded-2xl px-4 py-3 text-center text-[22px] font-black text-amber-200 pointer-events-none truncate" style="bottom:calc(var(--arena-bottom-pad) - 44px)"></div>
 
       <!-- Round Winner Podium Overlay -->
@@ -1507,7 +1509,7 @@
         <div class="text-xs font-extrabold uppercase tracking-[0.25em] text-amber-300 mb-1">Round Complete</div>
         <h2 class="text-2xl font-black text-white mb-4">Kingdom Champions</h2>
         <div id="podiumList" class="w-full flex flex-col gap-2 mb-3"></div>
-        <div class="text-[22px] font-black text-purple-100">Next Round in <span id="podiumCountdown" class="text-amber-300 tabular-nums">6</span>s...</div>
+        <div class="text-[22px] font-black text-purple-100"><span id="podiumCountdown"></span></div>
       </div>
 
       <button id="restoreHudBtn" type="button" class="hidden fixed top-3 right-3 z-40 rounded-full px-3 py-1.5 text-xs font-bold bg-black/75 text-amber-200 border border-amber-400/40 hover:bg-black/90">
@@ -1617,7 +1619,7 @@
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
-      const VERSION = 'v1.7';
+      const VERSION = 'v1.8';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -1628,25 +1630,28 @@
       const SAFE_MODE = !SANDBOX, BOSS_EVERY = 240;
       const SUFFIX = IS_TEST ? '_test' : ''; // tester never touches live saves
 
-      // Gift effects, SANDBOX only. Matched by giftId, then giftName, then coin band (highest minCoins that fits).
-      // Names and IDs differ by region: read the real ones from "Last gift" in the Bridge and add them here.
+      // Viewer Wishes. A gift never acts by itself: it joins a list, and the host approves or skips it
+      // (host.html, or !do / !skip from the host's own account). No wish may make the sender stronger.
+      // Keep this in step with host.html and with the wish names in LIVE Studio.
       const GIFT_RULES = {
-        rose:     { ids: [5655], names: ['rose'],                     minCoins: 1,   hpPerCoin: 12, speedSec: 10 },
-        doughnut: { ids: [],     names: ['doughnut', 'donut'],        minCoins: 30,  hpPerCoin: 12, push: 520 },
-        crown:    { ids: [],     names: ['crown', 'little crown'],    minCoins: 99,  hpPerCoin: 12, crownSec: 30 },
-        gloves:   { ids: [],     names: ['boxing gloves', 'gloves'],  minCoins: 299, hpFlat: 10500, crownSec: 30 }
+        weapon: { ids: [5655], names: ['rose'],         coins: 1,  label: 'Change weapon' },
+        drop:   { ids: [],     names: ['finger heart'], coins: 5,  label: 'Drop weapons', seconds: 15 },
+        pause:  { ids: [],     names: [],               coins: 10, label: 'Pause & chat', seconds: 20 }
       };
+      // giftId first, then giftName. A rule with no name yet matches its exact coin price.
       function resolveGiftRule(gift) {
-        const rules = Object.entries(GIFT_RULES);
         const id = Number(gift.giftId) || 0;
         const name = String(gift.giftName || '').trim().toLowerCase();
-        const coins = Number(gift.unitCoins) || 1;
-        const find = (by, test) => { const r = rules.find(([, rule]) => test(rule)); return r && { key: r[0], by, ...r[1] }; };
+        const find = (by, test) => { const r = Object.entries(GIFT_RULES).find(([, rule]) => test(rule)); return r && { key: r[0], by, ...r[1] }; };
         return (id && find('id', (r) => r.ids.includes(id)))
           || (name && find('name', (r) => r.names.includes(name)))
-          || rules.filter(([, r]) => coins >= r.minCoins).map(([key, r]) => ({ key, by: 'coins', ...r }))
-            .sort((a, b) => b.minCoins - a.minCoins)[0];
+          || find('coins', (r) => !r.names.length && r.coins === Number(gift.unitCoins))
+          || { key: 'thanks', by: 'no match', label: 'Say thanks' };
       }
+      const HOST_USER = (URL_PARAMS.get('host') || '').replace(/^@/, '').toLowerCase();
+      // LIVE Studio draws its wishes bar over this corner (logical px), so fighters stay out. ?bar=0 turns it off.
+      const WISH_BAR = URL_PARAMS.get('bar') === '0' ? null : { left: 345, bottom: 445 };
+      const HOST_WAIT = 120; // after the podium, wait this long for the host before starting anyway
       const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
 
       const MIN_RADIUS = 24;
@@ -1857,7 +1862,7 @@
       }
 
       function weaponHit(from, to) {
-        if (from.shield > 0 || to.shield > 0 || from.score <= 0) return;
+        if (state.dropT > 0 || from.shield > 0 || to.shield > 0 || from.score <= 0) return;
         const kind = from.isBoss ? '' : WEAPONS[from.tier || 0][1];
         if (kind === 'axe') {
           const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
@@ -1956,11 +1961,11 @@
       const SAVE_KEY = 'kingdom_rumble_fighters_v2' + SUFFIX; // v1 saves hold HP from gifts
       const MIN_PLAYERS = 6, LIKE_GOAL = 1000;
       const BOT_NAMES = ['BOT Rex', 'BOT Pip', 'BOT Zed', 'BOT Moo', 'BOT Ace', 'BOT Kiki'];
-      let store = { fighters: {}, gifters: {}, likes: 0 };
+      let store = { fighters: {}, likes: 0 };
       if (IS_LIVE_MODE) {
         try {
           const v = JSON.parse(localStorage.getItem(SAVE_KEY));
-          if (v) store = { fighters: v.fighters || {}, gifters: v.gifters || {}, likes: Number(v.likes) || 0 };
+          if (v) store = { fighters: v.fighters || {}, likes: Number(v.likes) || 0 };
         } catch (_) {}
       }
       function saveFighters() {
@@ -1981,7 +1986,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|SHOWDOWN|^Thank you/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|SHOWDOWN|^New weapon/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2104,7 +2109,7 @@
           note.textContent = `${state.finalKo ? `Final KO: ${state.finalKo}. ` : ''}Next round starts soon!`;
           list.appendChild(note);
         }
-        setText('podiumCountdown', String(PODIUM_SECONDS));
+        setText('podiumCountdown', `Next round in ${PODIUM_SECONDS}s...`);
         setText('timerDisplay', '00:00');
         document.getElementById('podiumOverlay').classList.remove('hidden');
       }
@@ -2138,7 +2143,7 @@
           t.score = 150; t.shield = 3; t.r = computeRadius(150);
         }
         state.early.clear();
-        state.spawnQueue.unshift(...state.held.splice(0)); // gifts sent during the podium still count
+        state.spawnQueue.unshift(...state.held.splice(0)); // comments sent during the podium still count
         saveFighters();
         syncHUD();
       }
@@ -2148,12 +2153,18 @@
         for (const ev of state.spawnQueue.splice(0)) {
           if (!ev) continue;
           const id = String(ev.userId || ev.uniqueId || ev.handle || '');
+          if (ev.type === 'gift') { addWish(ev); continue; }
+          if (ev.type === 'chat' && HOST_USER && id.toLowerCase() === HOST_USER && /^!(next|do|skip)\b/i.test(ev.comment || ev.message || '')) {
+            hostCommand(/^!(\w+)/.exec(ev.comment || ev.message)[1].toLowerCase());
+            if (state.phase !== 'ROUND_END') return;
+            continue;
+          }
           if (String(ev.type).toLowerCase() === 'like') {
             if (SAFE_MODE) continue;
             if (id && state.early.size < MAX_TOKENS) {
               state.early.set(id, { handle: ev.handle || ev.nickname || id, avatarUrl: ev.avatarUrl || ev.profilePictureUrl || '' });
             }
-          } else if (state.held.length < 300 || ev.type === 'gift') state.held.push(ev);
+          } else if (state.held.length < 300) state.held.push(ev);
         }
       }
 
@@ -2165,8 +2176,8 @@
         rosterAt = now;
         const all = Array.from(state.tokens.values());
         const top = new Set(all.filter((t) => !t.isBot && !t.isBoss).sort((a, b) => b.score - a.score).slice(0, 3));
-        // 0: boss, Titan, top 3, fresh gifters. 1: already fighting (until defeated). 2: the waiting line.
-        const group = (t) => t.isBoss || t.id === state.titanId || top.has(t) || now - (t.giftAt || -1e9) < 20000 ? 0
+        // 0: boss, Titan, top 3. 1: already fighting (until defeated). 2: the waiting line.
+        const group = (t) => t.isBoss || t.id === state.titanId || top.has(t) ? 0
           : t.bench === false ? 1 : 2;
         for (const t of all) if (t.queuedAt === undefined) t.queuedAt = now;
         all.sort((a, b) => group(a) - group(b) || (group(a) === 2 ? a.queuedAt - b.queuedAt : (b.lastActive || 0) - (a.lastActive || 0)));
@@ -2304,7 +2315,6 @@
             victim.bench = true; victim.queuedAt = performance.now();
             state.rosterDirty = true;
           }
-          victim.crownT = 0;
           for (const o of state.tokens.values()) {
             const dx = o.x - victim.x, dy = o.y - victim.y, d = Math.hypot(dx, dy) || 1;
             if (o !== victim && d < 160) { o.vx += (dx / d) * 260; o.vy += (dy / d) * 260; }
@@ -2345,16 +2355,14 @@
           else { weaponHit(a, b); weaponHit(b, a); }
           return;
         }
-        const ac = a.crownT > 0, bc = b.crownT > 0;
-        const power = ac !== bc ? 2 : 1;
-        if (ac !== bc ? ac : a.score >= b.score) {
-          b.score = Math.max(0, b.score - dmg * power);
-          a.score = Math.max(0, a.score + steal * power);
-          spawnFloatingText(b.x, b.y - b.r - 10, `-${dmg * power}`, '#fda4af', 12);
+        if (a.score >= b.score) {
+          b.score = Math.max(0, b.score - dmg);
+          a.score = Math.max(0, a.score + steal);
+          spawnFloatingText(b.x, b.y - b.r - 10, `-${dmg}`, '#fda4af', 12);
         } else {
-          a.score = Math.max(0, a.score - dmg * power);
-          b.score = Math.max(0, b.score + steal * power);
-          spawnFloatingText(a.x, a.y - a.r - 10, `-${dmg * power}`, '#fda4af', 12);
+          a.score = Math.max(0, a.score - dmg);
+          b.score = Math.max(0, b.score + steal);
+          spawnFloatingText(a.x, a.y - a.r - 10, `-${dmg}`, '#fda4af', 12);
         }
 
         a.r = computeRadius(a.score, a.isBoss);
@@ -2454,40 +2462,75 @@
         q.push({ ...raw });
       }
 
-      function giftInfo(ev) {
+      // ---- wishes: gifts wait here until the host decides ----
+      const wishes = [];
+      const looks = new Map(); // userId -> weapon look, kept for the whole stream
+      let wishNo = 0;
+      function addWish(ev) {
         const count = Math.max(1, Number(ev.repeatCount) || 1);
         const total = Math.max(1, Number(ev.coins || ev.deltaScore) || (Number(ev.diamondCount) || 1) * count);
         const unitCoins = Number(ev.unitCoins || ev.diamondCount) || Math.max(1, Math.round(total / count));
-        return { giftId: ev.giftId, giftName: ev.giftName, unitCoins, count, total };
+        const rule = resolveGiftRule({ giftId: ev.giftId, giftName: ev.giftName, unitCoins });
+        const userId = String(ev.userId || ev.uniqueId || ev.handle || 'viewer');
+        wishes.push({ no: ++wishNo, key: rule.key, label: rule.label, userId, who: sanitizeHandle(ev.handle || ev.nickname || userId),
+          gift: String(ev.giftName || 'Gift').slice(0, 40), giftId: Number(ev.giftId) || 0, count });
+        if (wishes.length > 100) wishes.shift();
+        setText('lastGift', `Last gift: ${ev.giftName || 'no name'} (ID ${ev.giftId || '?'}) x${count} → ${rule.label}, by ${rule.by}`);
+        tellHost();
       }
 
-      // Bridge readout, so the host can copy real gift IDs and names into GIFT_RULES
-      function noteGift(ev) {
-        const g = giftInfo(ev), r = resolveGiftRule(g);
-        setText('lastGift', `Last gift: ${g.giftName || 'no name'} (ID ${g.giftId || '?'}) x${g.count} → ${r.key}, by ${r.by}${SAFE_MODE ? ' (effect off: safe)' : ''}`);
-      }
-
-      function applyGift(ev, who, mult) {
-        if (SAFE_MODE) return; // second lock
-        const g = giftInfo(ev), rule = resolveGiftRule(g);
-        const bonus = (rule.hpFlat ? rule.hpFlat * g.count : g.total * rule.hpPerCoin) * mult;
-        const t = upsertToken({ ...who, deltaScore: bonus });
-        const big = !!rule.hpFlat, color = big ? '#f43f5e' : rule.crownSec ? '#f5c84c' : '#38bdf8';
-        t.giftAt = performance.now();
-        state.rosterDirty = true;
-        addShockwave(t.x, t.y, big ? 220 : rule.crownSec ? 170 : 105, color);
-        spawnFloatingText(t.x, t.y - t.r - 14, `+${fmtNum(bonus)}`, big ? '#fda4af' : '#38bdf8', 14);
-        // timed effects stack with the streak, up to a cap
-        if (rule.speedSec) t.speedT = Math.min(60, (t.speedT || 0) + rule.speedSec * g.count);
-        if (rule.crownSec) t.crownT = Math.min(120, (t.crownT || 0) + rule.crownSec * g.count);
-        if (rule.push) {
-          const force = rule.push * Math.min(1.6, 1 + (g.count - 1) * 0.1);
-          for (const o of state.tokens.values()) {
-            if (o === t) continue;
-            const dx = o.x - t.x, dy = o.y - t.y, d = Math.hypot(dx, dy) || 1;
-            if (d < 240) { o.vx += (dx / d) * force; o.vy += (dy / d) * force; }
-          }
+      function grantWish(w) {
+        if (w.key === 'weapon') {
+          const t = state.tokens.get(w.userId);
+          const now = looks.get(w.userId) || WEAPONS[(t && t.tier) || 0][1];
+          const other = WEAPONS.map((x) => x[1]).filter((k) => k !== now);
+          looks.set(w.userId, other[Math.floor(Math.random() * other.length)]);
+          if (looks.size > 500) looks.delete(looks.keys().next().value);
+          if (t) { t.findPulse = 5; t.lookAt = performance.now(); addShockwave(t.x, t.y, t.r + 90, '#38bdf8'); }
+          announce(`New weapon look for ${w.who}!`);
+        } else if (w.key === 'drop') {
+          state.dropT = GIFT_RULES.drop.seconds;
+        } else if (w.key === 'pause') {
+          state.pauseT = GIFT_RULES.pause.seconds; state.pauseWho = w.who;
         }
+      }
+
+      // ---- host controls ----
+      let hostSeenAt = -1e9;
+      const hostActive = () => !!HOST_USER || performance.now() - hostSeenAt < 5000;
+      function hostCommand(cmd, no) {
+        if (cmd === 'do' || cmd === 'skip') {
+          const i = no ? wishes.findIndex((w) => w.no === no) : 0;
+          const w = i >= 0 ? wishes.splice(i, 1)[0] : null;
+          if (w && cmd === 'do') grantWish(w);
+        } else if (cmd === 'next') {
+          if (state.phase === 'ROUND_END') nextRound();
+        } else if (cmd === 'boss') queueBoss();
+        else if (cmd === 'resume') state.pauseT = 0;
+        tellHost();
+      }
+      const hostChannel = 'BroadcastChannel' in window ? new BroadcastChannel('kingdom-rumble-host' + SUFFIX) : null;
+      function tellHost() {
+        if (!hostChannel) return;
+        hostChannel.postMessage({ from: 'game', build: IS_TEST ? 'TESTER' : 'LIVE', version: VERSION, wishes: wishes.slice(0, 30), total: wishes.length,
+          phase: state.phase, timeLeft: Math.ceil(state.timeLeft), players: state.tokens.size, pauseT: Math.ceil(state.pauseT || 0),
+          boss: state.tokens.has('shadow_boss') ? 'fighting' : bossPending || bossWarn > 0 ? 'queued' : 'none',
+          tikfinity: !!((state.ws && state.ws.readyState === 1) || (source && source.readyState === 1) || performance.now() - httpOkAt < 6000) });
+      }
+      if (hostChannel) {
+        hostChannel.onmessage = (e) => {
+          const m = e.data;
+          if (!m || m.from !== 'host') return;
+          hostSeenAt = performance.now();
+          if (m.cmd === 'hello') tellHost(); else hostCommand(m.cmd, Number(m.no) || 0);
+        };
+      }
+      function hostBanner() {
+        const el = $('hostBanner');
+        const text = state.pauseT > 0 ? `Paused: chatting with ${state.pauseWho} · ${Math.ceil(state.pauseT)}s`
+          : state.dropT > 0 ? `Weapons down! ${Math.ceil(state.dropT)}s` : '';
+        el.classList.toggle('hidden', !text);
+        if (text) setText('hostBanner', text);
       }
 
       function drainSpawnQueue() {
@@ -2502,13 +2545,14 @@
           const mult = state.chanceSecondsLeft > 0 ? 2 : 1;
           const isNew = !state.tokens.has(String(userId));
 
-          if (type === 'gift') noteGift(ev);
-
-          // SAFE GATE: nothing below runs for likes, follows, shares, joins or gifts on stream
-          if (SAFE_MODE && type !== 'chat') {
-            if (type === 'gift') announce(`Thank you, ${sanitizeHandle(handle)}!`);
-            continue;
+          if (type === 'gift') { addWish(ev); continue; }
+          if (type === 'chat' && HOST_USER && String(userId).toLowerCase() === HOST_USER) {
+            const c = /^!(do|skip|next|boss|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
+            if (c) { hostCommand(c[1].toLowerCase()); continue; }
           }
+
+          // SAFE GATE: nothing below runs for likes, follows, shares or joins on stream
+          if (SAFE_MODE && type !== 'chat') continue;
 
           if (type === 'join' || type === 'follow' || type === 'share') {
             upsertToken({ userId, handle, avatarUrl, deltaScore: (type === 'share' ? 25 : 10) * mult });
@@ -2516,8 +2560,6 @@
             const likes = Math.max(1, Number(ev.count) || 5);
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: likes * mult });
             tok.findPulse = 1.6;
-          } else if (type === 'gift') {
-            applyGift(ev, { userId, handle, avatarUrl }, mult);
           } else if (type === 'chat') {
             const msg = String(ev.message || ev.comment || '').trim().toLowerCase();
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: SAFE_MODE ? 0 : 5 * mult });
@@ -2573,7 +2615,7 @@
       }
 
       function manageBoss(elapsed) {
-        if (SAFE_MODE) { // raids come on a timer, not from likes
+        if (SAFE_MODE && !hostActive()) { // the host calls raids; a timer does it only when no host window is open
           const mark = Math.floor((state.roundDuration - state.timeLeft) / BOSS_EVERY);
           if (mark !== bossMark) { if (mark > bossMark) queueBoss(); bossMark = mark; }
         }
@@ -2628,7 +2670,7 @@
         resetBoss();
         clearRoundState();
         state.held.length = 0;
-        store = { fighters: {}, gifters: {}, likes: 0 };
+        store = { fighters: {}, likes: 0 };
         saveFighters();
         state.particles = [];
         state.floatingTexts = [];
@@ -2660,6 +2702,7 @@
         if (n <= 25) return 0.95 - (n - 11) * (0.15 / 14);
         return Math.max(0.55, 0.8 - (n - 25) * (0.25 / 35));
       }
+      const barArea = () => WISH_BAR ? (state.width - WISH_BAR.left) * Math.max(0, WISH_BAR.bottom - arenaTop()) / state.zoom ** 2 : 0;
       const PACKED_OFF = URL_PARAMS.get('packed') === '0';
       const weight = (t) => Math.min(4.5, Math.max(0.85, Math.pow(Math.max(1, t.score) / 150, 0.4))) * (t.id === state.titanId ? 1.25 : 1);
       function updatePacked(dt) {
@@ -2678,7 +2721,7 @@
         state.worldH = Math.max(200, state.height - 90 - arenaTop()) / state.zoom;
         let sum = 0;
         for (const t of state.tokens.values()) if (!t.bench) sum += weight(t) ** 2;
-        const goal = Math.min(30, Math.sqrt(0.82 * state.worldW * state.worldH / (Math.PI * Math.max(1, sum))));
+        const goal = Math.min(30, Math.sqrt(0.82 * (state.worldW * state.worldH - barArea()) / (Math.PI * Math.max(1, sum))));
         state.unit = state.unit ? state.unit + (goal - state.unit) * Math.min(1, dt * 4) : goal;
         for (const t of state.tokens.values()) {
           const goalR = Math.min(80, state.unit * weight(t));
@@ -2759,6 +2802,12 @@
           if (t.x - side < minX) { t.x = minX + side; t.vx = Math.abs(t.vx) * 0.85; }
           if (t.x + side > maxX) { t.x = maxX - side; t.vx = -Math.abs(t.vx) * 0.85; }
           if (t.y - reach < minY) { t.y = minY + reach; t.vy = Math.abs(t.vy) * 0.85; }
+          if (WISH_BAR) {
+            const over = t.x + side - WISH_BAR.left / state.zoom, up = (WISH_BAR.bottom - arenaTop()) / state.zoom - (t.y - reach);
+            if (over > 0 && up > 0) {
+              if (over < up) { t.x -= over; t.vx = -Math.abs(t.vx) * 0.85; } else { t.y += up; t.vy = Math.abs(t.vy) * 0.85; }
+            }
+          }
           if (t.y + t.r + below > maxY) { t.y = maxY - t.r - below; t.vy = -Math.abs(t.vy) * 0.85; }
         };
 
@@ -2772,7 +2821,6 @@
           if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt);
           if (t.pulse > 0) t.pulse = Math.max(0, t.pulse - dt * 2);
           if (t.findPulse > 0) t.findPulse = Math.max(0, t.findPulse - dt);
-          if (t.crownT > 0) t.crownT -= dt;
           if (t.shield > 0) t.shield -= dt;
           if (!t.isBot && !t.isBoss) { const r = record(t); r.peak = Math.max(r.peak, t.score); }
           const titan = state.titanId && state.tokens.get(state.titanId);
@@ -2794,11 +2842,6 @@
           } else t.trail = null;
           const m = milestoneOf(t.score);
           t.milestone = m;
-          if (t.speedT > 0) {
-            t.speedT -= dt;
-            const v = Math.hypot(t.vx, t.vy) || 1;
-            if (v < 220) { t.vx *= 220 / v; t.vy *= 220 / v; }
-          }
           if (t.dashCd > 0) t.dashCd = Math.max(0, t.dashCd - dt);
 
           if (!state.packed) t.vx += (w * 0.5 - t.x) * 0.045 * dt;
@@ -2998,14 +3041,14 @@
       }
 
       function drawOrbitWeapons(t) {
+        if (state.dropT > 0) return;
         const base = t.isBoss ? 6 : WEAPONS[t.tier || 0][2];
-        const full = Math.min(6, base + (t.speedT > 0 ? 1 : 0));
         const busy = state.tokens.size > 10 && !t.isBoss;
         // crowd: one weapon each; top 3 and the Titan show up to four
-        const blades = !busy ? full : (state.topIds.has(t.id) || t.id === state.titanId) ? Math.min(full, 4) : 1;
+        const blades = !busy ? base : (state.topIds.has(t.id) || t.id === state.titanId) ? Math.min(base, 4) : 1;
         const orbitR = t.r + (t.tier >= 3 ? 13 : 8) * state.mobileScale;
         // !blade, !katana and !scythe pick a look only until the axe is earned
-        const img = weaponSprite((t.tier < 3 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss);
+        const img = weaponSprite((!t.isBoss && looks.get(t.id)) || (t.tier < 3 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss);
         for (let i = 0; i < blades; i++) {
           const ang = t.weaponAngle + (Math.PI * 2 * i) / blades;
           ctx.save();
@@ -3037,10 +3080,10 @@
         }
         ctx.drawImage(img, t.x - r, t.y - r, r * 2, r * 2);
         const top = state.topIds.has(t.id), titan = t.id === state.titanId;
-        const color = t.isBoss ? '#e879f9' : titan || top || t.crownT > 0 ? '#f5c84c'
+        const color = t.isBoss ? '#e879f9' : titan || top ? '#f5c84c'
           : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : 'rgba(255,255,255,0.4)';
         ring(t.x, t.y, r, color, titan || top || t.isBoss ? 3 : 1.5, 1);
-        if (top || titan || t.isBoss) drawOrbitWeapons(t);
+        if (top || titan || t.isBoss || performance.now() - (t.lookAt || -1e9) < 15000) drawOrbitWeapons(t);
         if (r >= 8) {
           const size = Math.round(Math.min(20, Math.max(9, r * 0.5)));
           blit(textSprite(fmtNum(t.score), size, '#ffffff'), t.x, t.y + r * 0.5);
@@ -3078,7 +3121,6 @@
           if (t.burnT > 0) ring(t.x, t.y, t.r + 3, '#fb923c', 5, 0.9);
           if (t.slowT > 0) ring(t.x, t.y, t.r + 3, '#a5f3fc', 5, 0.9);
           if (t.findPulse > 0) ring(t.x, t.y, t.r + 12 + Math.sin(performance.now() * 0.015) * 4, '#38bdf8', 3, t.findPulse);
-          if (t.crownT > 0) ring(t.x, t.y, t.r + 7, '#f5c84c', 5, 0.75);
           if (t.milestone) ring(t.x, t.y, t.r + 13 + Math.sin(performance.now() * 0.006) * 4, ['#f5c84c', '#f472b6', '#22d3ee'][t.milestone - 1], 4, 0.8);
           if (t.shield > 0) ring(t.x, t.y, t.r + 8, '#7dd3fc', 4, 0.7);
           blit(bodySprite(t), t.x, t.y);
@@ -3258,6 +3300,7 @@
         dot.style.background = off ? '#ef4444' : '';
       }
       setInterval(checkLink, 1000);
+      setInterval(tellHost, 1000);
 
       // extra buttons that exist only in test.html
       function setupTester() {
@@ -3280,11 +3323,13 @@
           const t = leader(), id = t ? t.id : 'gifter';
           enqueueEvent({ event: 'gift', data: { uniqueId: id, nickname: t ? t.handle : id, giftName, diamondCount, repeatCount, giftType: 1, repeatEnd: true } });
         };
-        add('Rose x10', gift('Rose', 1, 10));
-        add('Doughnut', gift('Doughnut', 30, 1));
-        add('Crown', gift('Crown', 99, 1));
-        add('Gloves', gift('Boxing Gloves', 299, 1));
-        add('Big gift', () => { const t = leader(); enqueueEvent({ type: 'gift', userId: t ? t.id : 'whale', handle: t ? t.handle : 'whale', coins: 5000 }); });
+        add('Wish: weapon', gift('Rose', 1, 1));
+        add('Wish: drop', gift('Finger Heart', 5, 1));
+        add('Wish: pause', gift('Third gift', 10, 1));
+        add('Other gift', gift('Doughnut', 30, 1));
+        add('Host: do it', () => hostCommand('do'));
+        add('Host: skip', () => hostCommand('skip'));
+        add('Host: next round', () => hostCommand('next'));
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
       }
 
@@ -3472,11 +3517,23 @@
         if (state.phase === 'ROUND_END') {
           holdEvents();
           const left = (state.endAt - performance.now()) / 1000;
-          setText('podiumCountdown', String(Math.max(1, Math.ceil(left))));
-          if (left <= 0) nextRound();
+          const waitHost = left <= 0 && left > -HOST_WAIT && hostActive();
+          setText('podiumCountdown', waitHost ? 'The host starts the next round' : `Next round in ${Math.max(1, Math.ceil(left))}s...`);
+          if (left <= 0 && !waitHost) nextRound();
           requestAnimationFrame(tick);
           return; // arena stays frozen behind the podium
         }
+        if (state.pauseT > 0) {
+          state.pauseT = Math.max(0, state.pauseT - elapsed);
+          drainSpawnQueue();
+          renderArena();
+          hostBanner();
+          if (now - state.lastHudSync > 180) { state.lastHudSync = now; syncHUD(); }
+          requestAnimationFrame(tick);
+          return;
+        }
+        if (state.dropT > 0) state.dropT = Math.max(0, state.dropT - elapsed);
+        hostBanner();
         if (!ENDLESS && !state.timerPaused) {
           state.timeLeft = Math.max(0, state.timeLeft - elapsed);
           const ceilSec = Math.ceil(state.timeLeft);
