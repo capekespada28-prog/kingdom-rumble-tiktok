@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.5';
+      const VERSION = 'v2.6';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -1833,12 +1833,14 @@
       }
       const milestoneOf = (score) => score >= 50000 ? 3 : score >= 25000 ? 2 : score >= 10000 ? 1 : 0;
 
-      // weapon ladder: [HP needed, sprite, blade count, name]. Edit the numbers to tune.
+      // weapon ladder: [HP needed, sprite, blade count, name, aura color]. Edit the numbers to tune.
       const WEAPONS = [
-        [0, 'kunai', 1, 'Dagger'], [500, 'katana', 2, 'Katana'], [2000, 'scythe', 3, 'Scythe'],
-        [10000, 'axe', 4, 'Battle Axe'], [25000, 'fire', 4, 'Fire Sword'], [50000, 'ice', 5, 'Ice Spear'],
-        [100000, 'hammer', 5, 'Thunder Hammer'], [250000, 'dragon', 6, 'Dragon Blades']
+        [0, 'kunai', 1, 'Dagger', ''], [500, 'katana', 2, 'Katana', '#7dd3fc'], [1000, 'star', 3, 'Ninja Star', '#34d399'],
+        [2000, 'scythe', 3, 'Scythe', '#fbbf24'], [4000, 'axe', 4, 'Battle Axe', '#f472b6'], [8000, 'fire', 4, 'Fire Sword', '#f97316'],
+        [16000, 'ice', 5, 'Ice Spear', '#22d3ee'], [32000, 'hammer', 5, 'Thunder Hammer', '#a78bfa'], [64000, 'dragon', 6, 'Dragon Blades', '#fde047']
       ];
+      // The ladder is a look. These weapons only get their special hit at the HP below.
+      const POWER_AT = { axe: 10000, fire: 25000, ice: 50000, hammer: 100000 };
       function weaponTier(score) {
         let i = WEAPONS.length - 1;
         while (i > 0 && score < WEAPONS[i][0]) i--;
@@ -1850,7 +1852,7 @@
         const w = t.isBoss ? 2 : weaponTier(t.score);
         if (w > (t.tier || 0) && !t.isBot && !t.isBoss) {
           addShockwave(t.x, t.y, t.r + 90, '#f5c84c');
-          if (w >= 3) announce(`${Array.from(t.handle).slice(0, 10).join('')} unlocked ${WEAPONS[w][3]}!`);
+          if (w >= 4) announce(`${Array.from(t.handle).slice(0, 10).join('')} unlocked ${WEAPONS[w][3]}!`);
           else spawnFloatingText(t.x, t.y - t.r - 16, `${WEAPONS[w][3]}!`, '#fde68a', 14);
           sfxTierUp();
         }
@@ -1869,7 +1871,8 @@
 
       function weaponHit(from, to) {
         if (from.shield > 0 || to.shield > 0 || from.score <= 0) return;
-        const kind = from.isBoss ? '' : WEAPONS[from.tier || 0][1];
+        let kind = from.isBoss ? '' : WEAPONS[from.tier || 0][1];
+        if (from.score < POWER_AT[kind]) kind = Object.keys(POWER_AT).reverse().find((k) => from.score >= POWER_AT[k]) || '';
         if (kind === 'axe') {
           const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
           to.vx += ((to.x - from.x) / d) * 260; to.vy += ((to.y - from.y) / d) * 260;
@@ -2915,7 +2918,7 @@
             t.burnT -= dt; t.burnTick -= dt;
             if (t.burnTick <= 0) { t.burnTick = 0.5; hurt(t, 4, state.tokens.get(t.burnBy) || null); }
           }
-          if (t.tier === 7) {
+          if (t.tier === WEAPONS.length - 1) {
             t.trail = t.trail || [];
             t.trail.push(t.x, t.y);
             if (t.trail.length > 24) t.trail.splice(0, 2);
@@ -3087,6 +3090,9 @@
             g.beginPath(); g.moveTo(0, 6); g.lineTo(0, -8); g.stroke();
             g.fillStyle = boss ? '#e879f9' : '#fde68a';
             g.beginPath(); g.arc(3, -7, 5.5, Math.PI, Math.PI * 1.9); g.fill();
+          } else if (style === 'star') {
+            poly('#34d399', [0, -12, 3, -3, 12, 0, 3, 3, 0, 12, -3, 3, -12, 0, -3, -3]);
+            poly('#ecfdf5', [0, -6, 2, 0, 0, 6, -2, 0]);
           } else if (style === 'katana') {
             g.fillStyle = '#e0f2fe'; g.fillRect(-1.8, -11, 3.6, 15);
             g.fillStyle = '#f59e0b'; g.fillRect(-4.5, 2, 9, 2.5);
@@ -3120,15 +3126,37 @@
         });
       }
 
+      // glow and sparks that show the weapon level; sparks start at the Battle Axe
+      function drawAura(t) {
+        const color = !t.isBoss && WEAPONS[t.tier || 0][4];
+        if (!color) return;
+        const glow = sprite(`a|${color}`, 96, 96, (g) => {
+          const f = g.createRadialGradient(48, 48, 24, 48, 48, 48);
+          f.addColorStop(0, color); f.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = f; g.fillRect(0, 0, 96, 96);
+        });
+        const now = performance.now() * 0.001, size = t.r * (3 + Math.sin(now * 3 + t.r) * 0.12);
+        ctx.globalAlpha = Math.min(0.85, 0.35 + t.tier * 0.07);
+        ctx.drawImage(glow, t.x - size / 2, t.y - size / 2, size, size);
+        const sparks = t.tier - 3;
+        ctx.fillStyle = color;
+        for (let i = 0; i < sparks; i++) {
+          const life = (now * 0.8 + i / sparks) % 1, a = i * 2.4 + now * 0.5, d = t.r * (1 + life * 0.8);
+          ctx.globalAlpha = 1 - life;
+          ctx.beginPath(); ctx.arc(t.x + Math.cos(a) * d, t.y + Math.sin(a) * d, 3.5 * (1 - life) + 1, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
       function drawOrbitWeapons(t) {
         const spinning = spins.has(t.id);
         const base = t.isBoss ? 6 : WEAPONS[t.tier || 0][2];
         const busy = state.tokens.size > 10 && !t.isBoss;
-        // crowd: one weapon each; top 3 and the Titan show up to four
-        const blades = spinning ? Math.min(4, Math.max(base, 3)) : !busy ? base : (state.topIds.has(t.id) || t.id === state.titanId) ? Math.min(base, 4) : 1;
-        const orbitR = t.r + (t.tier >= 3 ? 13 : 8) * state.mobileScale;
+        // over 10 players: two weapons each, one in crowd mode; top 3 and the Titan show up to four
+        const blades = spinning ? Math.min(4, Math.max(base, 3)) : !busy ? base : (state.topIds.has(t.id) || t.id === state.titanId) ? Math.min(base, 4) : state.packed ? 1 : Math.min(base, 2);
+        const orbitR = t.r + (t.tier >= 4 ? 13 : 8) * state.mobileScale;
         // !blade, !katana and !scythe pick a look only until the axe is earned
-        const img = weaponSprite((t.tier < 3 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss);
+        const img = weaponSprite((t.tier < 4 && t.weaponStyle) || (t.isBoss ? 'scythe' : WEAPONS[t.tier || 0][1]), t.isBoss);
         if (spinning) {
           ring(t.x, t.y, orbitR, '#38bdf8', 10, 0.3);
           ring(t.x, t.y, orbitR, '#e0f2fe', 3, 0.8);
@@ -3138,6 +3166,7 @@
           ctx.save();
           ctx.translate(t.x + Math.cos(ang) * orbitR, t.y + Math.sin(ang) * orbitR);
           ctx.rotate(ang + Math.PI * 0.5);
+          if (state.packed && !t.isBoss) ctx.scale(0.7, 0.7);
           blit(img, 0, 0);
           ctx.restore();
         }
@@ -3165,9 +3194,9 @@
         ctx.drawImage(img, t.x - r, t.y - r, r * 2, r * 2);
         const top = state.topIds.has(t.id), titan = t.id === state.titanId;
         const color = t.isBoss ? '#e879f9' : titan || top ? '#f5c84c'
-          : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : 'rgba(255,255,255,0.4)';
-        ring(t.x, t.y, r, color, titan || top || t.isBoss ? 3 : 1.5, 1);
-        if (top || titan || t.isBoss || spins.has(t.id)) drawOrbitWeapons(t);
+          : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : WEAPONS[t.tier || 0][4] || 'rgba(255,255,255,0.4)'; // the ring is the aura in a crowd
+        ring(t.x, t.y, r, color, titan || top || t.isBoss || t.tier > 0 ? 3 : 1.5, 1);
+        if (top || titan || t.isBoss || t.tier > 0 || spins.has(t.id)) drawOrbitWeapons(t);
         if (r >= 8) {
           const size = Math.round(Math.min(20, Math.max(9, r * 0.5)));
           blit(textSprite(fmtNum(t.score), size, '#ffffff'), t.x, t.y + r * 0.5);
@@ -3206,11 +3235,11 @@
             }
             ctx.globalAlpha = 1;
           }
+          drawAura(t);
           drawOrbitWeapons(t);
           if (t.burnT > 0) ring(t.x, t.y, t.r + 3, '#fb923c', 5, 0.9);
           if (t.slowT > 0) ring(t.x, t.y, t.r + 3, '#a5f3fc', 5, 0.9);
           if (t.findPulse > 0) ring(t.x, t.y, t.r + 12 + Math.sin(performance.now() * 0.015) * 4, '#38bdf8', 3, t.findPulse);
-          if (t.milestone) ring(t.x, t.y, t.r + 13 + Math.sin(performance.now() * 0.006) * 4, ['#f5c84c', '#f472b6', '#22d3ee'][t.milestone - 1], 4, 0.8);
           if (t.shield > 0) ring(t.x, t.y, t.r + 8, '#7dd3fc', 4, 0.7);
           blit(bodySprite(t), t.x, t.y);
           if (t.id === state.titanId) blit(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
@@ -3420,6 +3449,10 @@
         add('Wish: grow', gift('Third gift', 10, 1));
         add('Other gift', gift('Doughnut', 30, 1));
         add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
+        add('Show all weapons', () => {
+          const list = Array.from(state.tokens.values()).filter((t) => !t.isBoss);
+          WEAPONS.forEach((w, i) => { if (list[i]) list[i].score = w[0] + 100; });
+        });
         add('Taps: new viewer x10', () => { const id = 'tapper_' + Math.floor(Math.random() * 1e4); enqueueEvent({ type: 'like', userId: id, handle: id, count: 10 }); });
         add('Taps: leader x15', () => { const t = leader(); if (t) enqueueEvent({ type: 'like', userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, count: 15 }); });
         add('Host: do it', () => hostCommand('do'));
