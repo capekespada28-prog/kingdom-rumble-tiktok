@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.3';
+      const VERSION = 'v2.4';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -2171,7 +2171,11 @@
             continue;
           }
           if (String(ev.type).toLowerCase() === 'like') {
-            if (SAFE_MODE) continue;
+            if (SAFE_MODE) {
+              const join = id && !state.tokens.has(id) && tapsToJoin(ev, id);
+              if (join && state.held.length < 300) state.held.push(join);
+              continue;
+            }
             if (id && state.early.size < MAX_TOKENS) {
               state.early.set(id, { handle: ev.handle || ev.nickname || id, avatarUrl: ev.avatarUrl || ev.profilePictureUrl || '' });
             }
@@ -2571,6 +2575,18 @@
       // Taps never stop counting. The first TAP_FULL each round give 1 HP each; after that each one gives a little less:
       // 300 taps = 300 HP, 1,000 = 661, 3,000 = 990, 10,000 = 1,351.
       const TAP_FULL = Math.max(1, Number(URL_PARAMS.get('taps')) || 300);
+      // Second way in: a viewer who isn't playing joins after this many taps (0 = comments only).
+      const TAP_JOIN = URL_PARAMS.has('tapjoin') ? Math.max(0, Number(URL_PARAMS.get('tapjoin')) || 0) : 10;
+      const joinTaps = new Map(); // userId -> taps so far
+      function tapsToJoin(ev, id) {
+        if (!TAP_JOIN) return null;
+        const n = (joinTaps.get(id) || 0) + Math.max(1, Math.round(Number(ev.count) || 1));
+        joinTaps.delete(id);
+        if (n >= TAP_JOIN) return { type: 'chat', userId: id, handle: ev.handle || ev.nickname || id, avatarUrl: ev.avatarUrl || ev.profilePictureUrl || '', message: '' };
+        joinTaps.set(id, n);
+        if (joinTaps.size > 1000) joinTaps.delete(joinTaps.keys().next().value);
+        return null;
+      }
       const taps = new Map(); // userId -> { n: taps this round, part: HP not yet paid out }
       const tapHp = (n) => n <= TAP_FULL ? n : TAP_FULL * (1 + Math.log(n / TAP_FULL));
       function addTaps(t, count, mult) {
@@ -2601,10 +2617,11 @@
             if (c) { hostCommand(c[1].toLowerCase()); continue; }
           }
 
-          // taps help only the viewer's own fighter, only once they have joined, and the screen never asks for them
+          // taps let a viewer join, then help only their own fighter; the screen never asks for them
           if (SAFE_MODE && type === 'like') {
             const t = state.tokens.get(String(userId));
-            if (t && t.bench === false) addTaps(t, Math.max(1, Math.round(Number(ev.count) || 1)), !ENDLESS && state.timeLeft <= SHOWDOWN_SECONDS ? 2 : 1);
+            if (!t) { const join = tapsToJoin(ev, String(userId)); if (join) state.spawnQueue.unshift(join); } // enters just like a comment
+            else if (t.bench === false) addTaps(t, Math.max(1, Math.round(Number(ev.count) || 1)), !ENDLESS && state.timeLeft <= SHOWDOWN_SECONDS ? 2 : 1);
             continue;
           }
 
@@ -3402,6 +3419,7 @@
         add('Wish: grow', gift('Third gift', 10, 1));
         add('Other gift', gift('Doughnut', 30, 1));
         add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
+        add('Taps: new viewer x10', () => { const id = 'tapper_' + Math.floor(Math.random() * 1e4); enqueueEvent({ type: 'like', userId: id, handle: id, count: 10 }); });
         add('Taps: leader x15', () => { const t = leader(); if (t) enqueueEvent({ type: 'like', userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, count: 15 }); });
         add('Host: do it', () => hostCommand('do'));
         add('Host: skip', () => hostCommand('skip'));
