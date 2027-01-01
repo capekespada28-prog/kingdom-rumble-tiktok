@@ -143,6 +143,14 @@ const SMALL = [2700, 725, 275, 122];
       const during = await p.evaluate(() => { const a = __g.s.phase; pump(12); return [a, __g.s.phase].join(); }); await p.waitForTimeout(6000);
       const r = await p.evaluate(() => ({ tag: document.getElementById('versionTag').textContent, players: __g.s.tokens.size, left: Math.round(__g.s.timeLeft), phase: __g.s.phase, gifts: __g.wishes().length, url: location.search }));
       return [during === 'ROUND_END,PLAY' && r.tag === (want ? v : `v${now}`) && r.players === 6 && r.gifts === 1 && r.phase === 'PLAY' && r.left > 880 && r.url.includes('host=me') && r.url.includes('v=991') === want, JSON.stringify(r)]; }))),
+    check('!boss always gets an answer', async (p) => {
+      const ask = (left, wait) => p.evaluate(([left, wait]) => { const s = __g.s; if (left) s.timeLeft = left; say('me', '!boss'); pump(wait); return [document.getElementById('welcome').textContent, [...s.tokens.values()].filter((t) => t.isBoss).length]; }, [left, wait]);
+      await p.evaluate(() => fill(4)); await p.waitForTimeout(7500); // let the join banners finish
+      const early = await ask(804, 0.3), none = await p.evaluate(() => { pump(2); return [...__g.s.tokens.values()].filter((t) => t.isBoss).length; });
+      const later = await p.evaluate(() => { pump(30); return [...__g.s.tokens.values()].filter((t) => t.isBoss).length; }); await p.waitForTimeout(8000); // the skipped 30 seconds left banners waiting
+      const on = await ask(0, 0.3); await p.evaluate(() => __g.s.tokens.delete('shadow_boss')); await p.waitForTimeout(4000);
+      const late = await ask(60, 8);
+      return [early[0] === 'Boss raid at 13:00' && early[1] === 0 && none === 0 && later === 1 && on[0] === 'A boss raid is already on!' && late[0] === 'No boss raid in the last 1:30' && late[1] === 0, `"${early[0]}" then ${later} boss; "${on[0]}"; "${late[0]}"`]; }),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {
