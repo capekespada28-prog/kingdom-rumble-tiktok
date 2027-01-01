@@ -1647,7 +1647,7 @@
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
-      const VERSION = 'v1.2';
+      const VERSION = 'v1.3';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -2648,7 +2648,11 @@
         for (const t of state.tokens.values()) if (!t.bench) sum += weight(t) ** 2;
         const goal = Math.min(30, Math.sqrt(0.82 * state.worldW * state.worldH / (Math.PI * Math.max(1, sum))));
         state.unit = state.unit ? state.unit + (goal - state.unit) * Math.min(1, dt * 4) : goal;
-        for (const t of state.tokens.values()) t.r = Math.min(80, state.unit * weight(t));
+        for (const t of state.tokens.values()) {
+          const goalR = Math.min(80, state.unit * weight(t));
+          t.fit = t.fit ? t.fit + (goalR - t.fit) * Math.min(1, dt * 8) : goalR;
+          t.r = t.fit;
+        }
         return true;
       }
       function updateCamera(dt) {
@@ -2835,6 +2839,10 @@
           }
         }
 
+        // hits reset bubbles to the normal-view size, so restore crowd/Titan size before drawing
+        const crowned = state.titanId && state.tokens.get(state.titanId);
+        if (state.packed) for (const t of state.tokens.values()) t.r = t.fit || t.r;
+        else if (crowned) crowned.r = Math.min(72, computeRadius(crowned.score) * 1.5);
         list.forEach(clampToken); // collisions can push bubbles past the edge
 
         if (state.particles.length > MAX_PARTICLES) state.particles.splice(0, state.particles.length - MAX_PARTICLES);
@@ -2997,7 +3005,7 @@
         }
         ctx.drawImage(img, t.x - r, t.y - r, r * 2, r * 2);
         const top = state.topIds.has(t.id), titan = t.id === state.titanId;
-        const color = t.hitFlash > 0 ? '#ffffff' : t.isBoss ? '#e879f9' : titan || top || t.crownT > 0 ? '#f5c84c'
+        const color = t.isBoss ? '#e879f9' : titan || top || t.crownT > 0 ? '#f5c84c'
           : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : 'rgba(255,255,255,0.4)';
         ring(t.x, t.y, r, color, titan || top || t.isBoss ? 3 : 1.5, 1);
         if (top || titan || t.isBoss) drawOrbitWeapons(t);
