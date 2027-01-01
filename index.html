@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.1';
+      const VERSION = 'v2.3';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -2121,6 +2121,7 @@
       }
 
       function clearRoundState() {
+        taps.clear();
         state.phase = 'PLAY';
         state.titanId = null;
         state.finalKo = '';
@@ -2567,6 +2568,21 @@
         if (text) setText('hostBanner', text);
       }
 
+      // Taps never stop counting. The first TAP_FULL each round give 1 HP each; after that each one gives a little less:
+      // 300 taps = 300 HP, 1,000 = 661, 3,000 = 990, 10,000 = 1,351.
+      const TAP_FULL = Math.max(1, Number(URL_PARAMS.get('taps')) || 300);
+      const taps = new Map(); // userId -> { n: taps this round, part: HP not yet paid out }
+      const tapHp = (n) => n <= TAP_FULL ? n : TAP_FULL * (1 + Math.log(n / TAP_FULL));
+      function addTaps(t, count, mult) {
+        const r = taps.get(t.id) || { n: 0, part: 0 };
+        const gain = (tapHp(r.n + count) - tapHp(r.n)) * mult + r.part + 1e-9;
+        const hp = Math.floor(gain);
+        taps.set(t.id, { n: r.n + count, part: gain - hp });
+        t.findPulse = 1.6;
+        if (hp < 1) return;
+        upsertToken({ userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, deltaScore: hp });
+        spawnFloatingText(t.x, t.y - t.r - 14, `\u2764 +${hp}`, '#fb7185', 15);
+      }
       function drainSpawnQueue() {
         let count = 0;
         while (state.spawnQueue.length > 0 && count < 20) {
@@ -2583,6 +2599,13 @@
           if (type === 'chat' && HOST_USER && String(userId).toLowerCase() === HOST_USER) {
             const c = /^!(do|skip|next|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
             if (c) { hostCommand(c[1].toLowerCase()); continue; }
+          }
+
+          // taps help only the viewer's own fighter, only once they have joined, and the screen never asks for them
+          if (SAFE_MODE && type === 'like') {
+            const t = state.tokens.get(String(userId));
+            if (t && t.bench === false) addTaps(t, Math.max(1, Math.round(Number(ev.count) || 1)), !ENDLESS && state.timeLeft <= SHOWDOWN_SECONDS ? 2 : 1);
+            continue;
           }
 
           // SAFE GATE: nothing below runs for likes, follows, shares or joins on stream
@@ -3132,6 +3155,7 @@
           blit(textSprite(fmtNum(t.score), size, '#ffffff'), t.x, t.y + r * 0.5);
           if (top || titan) blit(textSprite(Array.from(t.handle).slice(0, 8).join(''), 13, '#fde68a'), t.x, t.y - r * 0.35);
         }
+        if (t.isBoss) blit(textSprite(t.handle, 17, '#f5d0fe'), t.x, t.y - r * 0.55);
         if (titan) blit(textSprite('👑', 20, '#fde68a'), t.x, t.y - r - 4);
         if (t.findPulse > 0) ring(t.x, t.y, r + 8, '#38bdf8', 4, t.findPulse);
       }
@@ -3173,7 +3197,7 @@
           blit(bodySprite(t), t.x, t.y);
           if (t.id === state.titanId) blit(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
           const y = t.y + t.r + 4 + nameFont / 2;
-          const label = textSprite(Array.from(t.handle).slice(0, state.tokens.size > 30 ? 8 : 10).join(''), nameFont, t.isBoss ? '#f5d0fe' : '#ffffff');
+          const label = textSprite(Array.from(t.handle).slice(0, t.isBoss ? 18 : state.tokens.size > 30 ? 8 : 10).join(''), nameFont, t.isBoss ? '#f5d0fe' : '#ffffff');
           t.labelHalf = label.w / 2;
           if (state.topIds.has(t.id)) {
             ctx.fillStyle = 'rgba(7,4,13,0.72)';
@@ -3378,6 +3402,7 @@
         add('Wish: grow', gift('Third gift', 10, 1));
         add('Other gift', gift('Doughnut', 30, 1));
         add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
+        add('Taps: leader x15', () => { const t = leader(); if (t) enqueueEvent({ type: 'like', userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, count: 15 }); });
         add('Host: do it', () => hostCommand('do'));
         add('Host: skip', () => hostCommand('skip'));
         add('Host: pause', () => hostCommand('pause'));
