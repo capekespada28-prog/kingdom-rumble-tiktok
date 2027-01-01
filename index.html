@@ -1623,11 +1623,16 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v2.9.5';
+      const VERSION = 'v3.0';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
-      const BOSS = { seconds: 60, hpPerPlayer: 60, avgShare: 0.03, avgCap: 2000, minHp: 600, maxHp: 6500, reward: 300, finalBlow: 500,
+      // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
+      const BOSS = { hard: 0.9, seconds: 60, perCrowdFighter: 225, smallRoom: 3500, minHp: 600, maxHp: 500000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
+      // the boss wave: once per round, when the clock reaches `at`. Each boss gets `share` of a normal raid's HP.
+      const WAVE = { at: 420, seconds: 75, bigRoom: 20, share: { 2: 0.75, 3: 0.75 } };
+      // one id each, so bosses never overwrite each other. [id, name, body color, ring color]
+      const BOSSES = [['shadow_boss', 'SHADOW BOSS', '#581c87', '#e879f9'], ['crimson_boss', 'CRIMSON BOSS', '#881337', '#fb7185'], ['frost_boss', 'FROST BOSS', '#164e63', '#22d3ee']];
       // fairness: tune here
       const FAIR = { shieldNew: 6, shieldKo: 4, weakBelow: 300, weakDamage: 0.5, // new and small fighters last longer
         upset: 0.2, upsetPart: 0.0025, upsetSteal: 0.3, kingSteal: 0.6,           // the smaller one can win a clash; hits on #1 pay double
@@ -1638,13 +1643,17 @@
       // the same rules as the live game. SANDBOX (old free-for-all rules with bots) needs test.html?sandbox=1.
       const SANDBOX = IS_TEST && !IS_LIVE_MODE && URL_PARAMS.get('sandbox') === '1';
       const SAFE_MODE = !SANDBOX, BOSS_EVERY = 240;
+      // A gift that makes its sender stronger is for the sandbox only. In SAFE_MODE a Rose is a look the host approves:
+      // fast blades, no shield and no extra damage.
+      const GIFT_PERKS = SANDBOX;
       const SUFFIX = IS_TEST ? '_test' : ''; // tester never touches live saves
 
       // Viewer Wishes. A gift never acts by itself: it joins a list, and the host approves or skips it
       // (host.html, or !do / !skip from the host's own account). No wish may make the sender stronger.
       // Keep this in step with host.html and with the wish names in LIVE Studio.
       const GIFT_RULES = {
-        spin:   { ids: [5655], names: ['rose'],         coins: 1,  label: 'Blade Spin', seconds: 10 },
+        spin:   { ids: [5655], names: ['rose'],         coins: 1,  label: 'Blade Spin', seconds: 10,
+                  guardSeconds: 5, guardTakes: 0.35, damage: 1.2 }, // these three work only with GIFT_PERKS
         shake:  { ids: [],     names: ['finger heart'], coins: 5,  label: 'Arena Shake', seconds: 3 },
         grow:   { ids: [],     names: [],               coins: 10, label: 'Grow Big', seconds: 20 }
       };
@@ -1658,7 +1667,9 @@
           || find('coins', (r) => !r.names.length && r.coins === Number(gift.unitCoins))
           || { key: 'thanks', by: 'no match', label: 'Say thanks' };
       }
-      const HOST_USER = (URL_PARAMS.get('host') || '').replace(/^@/, '').toLowerCase();
+      // ?host=name, or ?host=name,secondname to let a second account give host commands too
+      const HOST_USERS = (URL_PARAMS.get('host') || '').toLowerCase().split(',').map((n) => n.trim().replace(/^@/, '')).filter(Boolean);
+      const isHost = (id) => HOST_USERS.includes(String(id).toLowerCase());
       // LIVE Studio draws its wishes bar over this corner (logical px), so fighters stay out.
       // The space fits the collapsed bar (one wish). ?bar=full fits the open bar, ?bar=0 turns it off, ?bar=300 sets the height.
       const BAR = URL_PARAMS.get('bar');
@@ -1890,7 +1901,7 @@
 
       function computeRadius(score, isBoss = false) {
         const scale = (state.mobileScale || 1) * (state.crowdScale || 1);
-        if (isBoss) return 64 * scale;
+        if (isBoss) return [64, 64, 60, 56][raidSize] * scale;
         const hp = Math.max(0, score);
         // quick growth to 2,000 HP, then slower, still visible up to about 20,000
         return (hp < 2000 ? 24 + 9 * Math.log2(1 + hp / 400) : Math.min(62, 47.3 + 4.5 * Math.log2(hp / 2000))) * scale;
@@ -1927,6 +1938,8 @@
       // damage from a weapon effect, credited to its owner
       function hurt(victim, amount, source) {
         if (!state.tokens.has(victim.id) || victim.shield > 0 || victim.score <= 0) return;
+        if (victim.isBoss && source && !source.isBot) victim.hitters.add(source.id);
+        amount = guarded(victim, amount);
         victim.score = Math.max(0, victim.score - amount);
         victim.r = computeRadius(victim.score, victim.isBoss);
         victim.hitFlash = 0.1;
@@ -2062,7 +2075,7 @@
       function saveRound() {
         if (!IS_LIVE_MODE || !roundLoaded) return;
         const here = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss && isActive(t.id));
-        const data = { at: Date.now(), phase: state.phase, timeLeft: state.timeLeft, finalKo: state.finalKo, titan: state.titanId, bossMark,
+        const data = { at: Date.now(), phase: state.phase, timeLeft: state.timeLeft, finalKo: state.finalKo, titan: state.titanId, bossMark, wave: waveDone && !wavePending && !waveNext,
           here: here.map((t) => ({ id: t.id, h: t.handle, a: t.avatarUrl, ago: Math.round(performance.now() - (lastSeen.get(t.id) || 0)) })),
           round: Array.from(state.round.values()).sort((a, b) => b.peak - a.peak).slice(0, 200),
           wishes, wishNo };
@@ -2089,6 +2102,7 @@
           state.finalKo = String(d.finalKo || '');
           if (state.tokens.has(d.titan)) state.titanId = d.titan;
           bossMark = Number(d.bossMark) || 0;
+          waveDone = !!d.wave;
           for (const x of d.round || []) state.round.set(x.id, x);
         } catch (_) {}
       }
@@ -2122,7 +2136,7 @@
         if (type === 'like') {
           const before = Math.floor(store.likes / LIKE_GOAL);
           store.likes += Math.max(1, Number(ev.count) || 5);
-          if (Math.floor(store.likes / LIKE_GOAL) > before && !state.tokens.has('shadow_boss')) {
+          if (Math.floor(store.likes / LIKE_GOAL) > before && !bossCount()) {
             queueBoss();
           }
         }
@@ -2277,7 +2291,7 @@
           if (!ev) continue;
           const id = String(ev.userId || ev.uniqueId || ev.handle || '');
           if (ev.type === 'gift') { addWish(ev); continue; }
-          if (ev.type === 'chat' && HOST_USER && id.toLowerCase() === HOST_USER && /^!(next|do|approve|yes|ok|skip|thanks?)\b/i.test(ev.comment || ev.message || '')) {
+          if (ev.type === 'chat' && isHost(id) && /^!(next|do|spin|approve|yes|ok|skip|thanks?)\b/i.test(ev.comment || ev.message || '')) {
             hostCommand(/^!(\w+)/.exec(ev.comment || ev.message)[1].toLowerCase());
             if (state.phase !== 'ROUND_END') return;
             continue;
@@ -2305,7 +2319,7 @@
         rosterAt = now;
         for (const t of state.tokens.values()) if (t.bench === true && !t.isBot && !t.isBoss && !isActive(t.id)) state.tokens.delete(t.id);
         const all = Array.from(state.tokens.values());
-        const room = MAX_ON_SCREEN + (state.tokens.has('shadow_boss') ? 1 : 0); // the boss takes nobody's place
+        const room = MAX_ON_SCREEN + bossCount(); // bosses take nobody's place
         const top = new Set(all.filter((t) => !t.isBot && !t.isBoss).sort((a, b) => b.score - a.score).slice(0, 3));
         // 0: boss, Titan, top 3. 1: already fighting (until defeated). 2: the waiting line.
         const group = (t) => t.isBoss || t.id === state.titanId || top.has(t) ? 0
@@ -2418,14 +2432,14 @@
             x: victim.x, y: victim.y,
             vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
             r: 2.5 + Math.random() * 3.5,
-            color: victim.isBoss ? '#e879f9' : '#f43f5e',
+            color: victim.accent || '#f43f5e',
             life: 0.45, maxLife: 0.45
           });
         }
 
         sfxKO();
 
-        if (victim.isBoss) rewardRaid(killer);
+        if (victim.isBoss) rewardRaid(killer, victim);
         if (victim.isBoss || state.combat.eliminateMode) {
           state.tokens.delete(victim.id);
         } else {
@@ -2457,7 +2471,7 @@
       }
 
       function applyCombatClash(a, b, impact = 100) {
-        if (a.shield > 0 || b.shield > 0) return;
+        if (a.shield > 0 || b.shield > 0 || (a.isBoss && b.isBoss)) return;
         const pairKey = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
         const now = performance.now() / 1000;
         const lastHit = state.pairCooldowns.get(pairKey) || 0;
@@ -2478,7 +2492,7 @@
         const at = a.id === state.titanId, bt = b.id === state.titanId;
         if ((at || bt) && Math.random() < 0.6) {
           const titan = at ? a : b, foe = at ? b : a;
-          const hit = Math.round(Math.max(dmg * 1.5, titan.score * 0.06));
+          const hit = guarded(titan, Math.round(Math.max(dmg * 1.5, titan.score * 0.06)));
           titan.score = Math.max(0, titan.score - hit);
           foe.score += Math.round(hit * 0.3);
           titan.hitFlash = foe.hitFlash = 0.14;
@@ -2496,7 +2510,8 @@
         const winner = upset ? small : big, loser = upset ? big : small;
         const full = upset ? Math.round(Math.max(dmg, big.score * FAIR.upsetPart))
           : loser.score < FAIR.weakBelow ? Math.max(2, Math.round(dmg * FAIR.weakDamage)) : dmg;
-        const hit = performance.now() < (loser.tapUntil || 0) ? Math.max(2, Math.round(full * FAIR.tapDamage)) : full;
+        const sharp = Math.round(full * bladePower(winner));
+        const hit = guarded(loser, performance.now() < (loser.tapUntil || 0) ? Math.max(2, Math.round(sharp * FAIR.tapDamage)) : sharp);
         const king = upset && loser.id === state.crownLeaderId;
         const gain = upset ? Math.round(hit * (king ? FAIR.kingSteal : FAIR.upsetSteal)) : steal;
         loser.score = Math.max(0, loser.score - hit);
@@ -2613,7 +2628,11 @@
       // ---- wishes: gifts wait here until the host decides ----
       const wishes = [];
       const spins = new Map(); // userId -> seconds of fast blades left; a look only, blades never decide a hit
+      const guards = new Map(); // userId -> seconds of guard left; stays empty unless GIFT_PERKS
+      const guarded = (t, dmg) => guards.has(t.id) ? Math.max(1, Math.round(dmg * GIFT_RULES.spin.guardTakes)) : dmg;
+      const bladePower = (t) => GIFT_PERKS && spins.has(t.id) ? GIFT_RULES.spin.damage : 1; // never stacks
       const grows = new Map(); // userId -> seconds left as a giant
+      const TIMERS = [grows, spins, guards];
       let wishNo = 0;
       // Giant is a look only: drawn bigger, while HP, damage and the hit area (t.r) stay the same.
       function giantScale(t) {
@@ -2628,8 +2647,10 @@
         const unitCoins = Number(ev.unitCoins || ev.diamondCount) || Math.max(1, Math.round(total / count));
         const rule = resolveGiftRule({ giftId: ev.giftId, giftName: ev.giftName, unitCoins });
         const userId = String(ev.userId || ev.uniqueId || ev.handle || 'viewer');
-        wishes.push({ no: ++wishNo, key: rule.key, label: rule.label, userId, who: sanitizeHandle(ev.handle || ev.nickname || userId),
-          gift: String(ev.giftName || 'Gift').slice(0, 40), giftId: Number(ev.giftId) || 0, count });
+        const wish = { no: ++wishNo, key: rule.key, label: rule.label, userId, who: sanitizeHandle(ev.handle || ev.nickname || userId),
+          gift: String(ev.giftName || 'Gift').slice(0, 40), giftId: Number(ev.giftId) || 0, count };
+        if (GIFT_PERKS && wish.key === 'spin') { grantWish(wish); return; } // sandbox: acts at once
+        wishes.push(wish);
         if (wishes.length > 100) wishes.shift();
         if (GIFT_TUNES_ON) playTune(tuneFor(rule.key, ev.giftName || ev.giftId)); // a sound only: the wish still waits for the host
         setText('lastGift', `Last gift: ${ev.giftName || 'no name'} (ID ${ev.giftId || '?'}) x${count} → ${rule.label}, by ${rule.by}`);
@@ -2642,6 +2663,10 @@
           const t = state.tokens.get(w.userId);
           spins.set(w.userId, GIFT_RULES.spin.seconds); // the time runs only while they are on screen
           if (spins.size > 500) spins.delete(spins.keys().next().value);
+          if (GIFT_PERKS) { // a new gift restarts the time, it never adds up
+            guards.set(w.userId, GIFT_RULES.spin.guardSeconds);
+            if (guards.size > 500) guards.delete(guards.keys().next().value);
+          }
           if (t) { t.findPulse = 3; addShockwave(t.x, t.y, t.r + 90, '#38bdf8'); }
           announce(`Blade spin: ${w.who}!`);
         } else if (w.key === 'shake') {
@@ -2666,7 +2691,7 @@
 
       // ---- host controls ----
       function hostCommand(cmd, no) {
-        if (cmd === 'approve' || cmd === 'yes' || cmd === 'ok') cmd = 'do'; // TikTok refused to post "!do" on a real LIVE
+        if (cmd === 'spin' || cmd === 'approve' || cmd === 'yes' || cmd === 'ok') cmd = 'do'; // other words for the same thing
         if (cmd === 'do' || cmd === 'skip') {
           const i = no ? wishes.findIndex((w) => w.no === no) : 0;
           const w = i >= 0 ? wishes.splice(i, 1)[0] : null;
@@ -2686,7 +2711,7 @@
         if (!hostChannel) return;
         hostChannel.postMessage({ from: 'game', build: IS_TEST ? 'TESTER' : 'LIVE', version: VERSION, wishes: wishes.slice(0, 30), total: wishes.length,
           phase: state.phase, timeLeft: Math.ceil(state.timeLeft), players: playerCount() - (state.waiting || 0), waiting: state.waiting || 0, pauseT: Math.ceil(state.pauseT || 0),
-          boss: state.tokens.has('shadow_boss') ? 'fighting' : bossPending || bossWarn > 0 ? 'queued' : 'none',
+          boss: bossCount() ? 'fighting' : bossPending || bossWarn > 0 ? 'queued' : 'none',
           tikfinity: !!((state.ws && state.ws.readyState === 1) || (source && source.readyState === 1) || performance.now() - httpOkAt < 6000) });
       }
       if (hostChannel) {
@@ -2740,9 +2765,11 @@
           const isNew = !state.tokens.has(String(userId));
 
           if (type === 'gift') { addWish(ev); continue; }
-          if (type === 'chat' && HOST_USER && String(userId).toLowerCase() === HOST_USER) {
-            const c = /^!(do|approve|yes|ok|skip|thanks?|next|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
+          if (type === 'chat' && isHost(userId)) {
+            const c = /^!(do|spin|approve|yes|ok|skip|thanks?|next|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
             if (c) { hostCommand(c[1].toLowerCase()); continue; }
+            // TikTok blocked every approve word on a real LIVE but lets !dash through, so a host's !dash also handles the oldest gift
+            if (wishes.length && /^!dash\b/i.test(String(ev.message || ev.comment || '').trim())) hostCommand(wishes[0].key === 'thanks' ? 'thank' : 'do');
           }
 
           // taps let a viewer join, then help only their own fighter; the screen never asks for them
@@ -2799,76 +2826,105 @@
 
       let bossMark = 0, bossAt = -1e9;
       let bossPending = false, bossWarn = 0, bossLeft = 0;
-      const bossHitters = new Set();
-      function queueBoss() { if (!state.tokens.has('shadow_boss')) bossPending = true; }
-      function resetBoss() { bossPending = false; bossWarn = 0; bossLeft = 0; bossHitters.clear(); }
+      let waveDone = false, wavePending = false, waveNext = false; // reached this round, waiting to start, warning on screen
+      let raidSize = 1; // bosses in the current raid
+      function bossCount() { let n = 0; for (const b of BOSSES) if (state.tokens.has(b[0])) n++; return n; }
+      function queueBoss() { if (!bossCount()) bossPending = true; }
+      function resetBoss() { bossPending = wavePending = waveNext = false; bossWarn = 0; bossLeft = 0; raidSize = 1; }
 
-      const playerCount = () => state.tokens.size - (state.tokens.has('shadow_boss') ? 1 : 0);
+      const playerCount = () => state.tokens.size - bossCount();
+
+      // stronger fighters hit bosses harder: 100 HP x1.3, 1K x2, 10K x4.2, 100K x11
+      const raidPower = (t) => 1 + Math.sqrt(Math.max(0, t.score) / 1000);
 
       // who can fight right now: on screen, not in the waiting line
       function raidScale() {
         const f = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss && !t.bench);
         const avgHp = f.length ? f.reduce((sum, t) => sum + t.score, 0) / f.length : 0;
-        const raw = f.length * (BOSS.hpPerPlayer + BOSS.avgShare * Math.min(BOSS.avgCap, avgHp));
-        return { players: f.length, avgHp: Math.round(avgHp), hp: Math.min(BOSS.maxHp, Math.max(BOSS.minHp, Math.round(raw / 50) * 50)) };
+        const n = f.length, sum = f.reduce((a, t) => a + raidPower(t), 0);
+        const power = n ? f.reduce((a, t) => a + raidPower(t) ** 2, 0) / sum : 1; // big bubbles touch the boss more, so they count more
+        // a small arena fills up, so each extra fighter adds less; in a crowd everyone keeps hitting
+        const reach = state.packed ? BOSS.perCrowdFighter * n : BOSS.smallRoom * (1 - Math.exp(-n / 3.5));
+        const steady = 1 + (state.packed ? 0.25 * Math.min(1, avgHp / 1500) : 0.8 * Math.min(1, avgHp / 4000) * Math.min(1, Math.max(0, n - 1) / 7)); // strong fighters are knocked out less, so they hit more
+        const raw = BOSS.hard * reach * power * steady;
+        return { players: n, avgHp: Math.round(avgHp), hp: Math.min(BOSS.maxHp, Math.max(BOSS.minHp, Math.round(raw / 50) * 50)) };
       }
 
-      function spawnBoss() {
-        if (state.tokens.has('shadow_boss') || state.phase !== 'PLAY') return;
+      function spawnBoss(wave = false) {
+        if (bossCount() || state.phase !== 'PLAY') return;
         resetBoss();
-        const { players, hp } = raidScale();
-        const b = upsertToken({ userId: 'shadow_boss', handle: 'SHADOW BOSS', isBoss: true });
-        b.score = hp; b.raidMax = hp; b.shield = 0; b.r = computeRadius(hp, true);
-        bossLeft = BOSS.seconds;
+        const { players, hp: full } = raidScale();
+        raidSize = !wave ? 1 : state.packed || players >= WAVE.bigRoom ? 3 : 2;
+        const hp = raidSize === 1 ? full : Math.min(BOSS.maxHp, Math.max(BOSS.minHp, Math.round(full * WAVE.share[raidSize] / 50) * 50));
+        for (let i = 0; i < raidSize; i++) {
+          const [id, handle, color, accent] = BOSSES[i];
+          const b = upsertToken({ userId: id, handle, isBoss: true });
+          b.color = color; b.accent = accent; b.hitters = new Set();
+          b.score = hp; b.raidMax = hp; b.shield = 0; b.r = computeRadius(hp, true);
+          b.x = state.worldW * (i + 1) / (raidSize + 1); b.y = state.worldH * (i % 2 ? 0.7 : raidSize > 1 ? 0.35 : 0.5);
+          addShockwave(b.x, b.y, 190, accent);
+        }
+        bossLeft = wave ? WAVE.seconds : BOSS.seconds;
         bossAt = performance.now();
-        addShockwave(b.x, b.y, 190, '#e879f9');
-        announce(`Boss raid: ${players} vs ${fmtNum(hp)} HP! Win +${BOSS.reward}`);
+        announce(raidSize > 1 ? `${raidSize} bosses, ${fmtNum(hp)} HP each! Win +${BOSS.reward}` : `Boss raid: ${players} vs ${fmtNum(hp)} HP! Win +${BOSS.reward}`);
         sfxTierUp();
       }
 
       function manageBoss(elapsed) {
+        const mark = Math.floor((state.roundDuration - state.timeLeft) / BOSS_EVERY);
+        if (state.timeLeft > WAVE.at) waveDone = false; // a new, reset or longer round
+        else if (!waveDone && !ENDLESS && state.roundDuration >= WAVE.at + BOSS.notBeforeSec) {
+          waveDone = true;
+          if (state.timeLeft > BOSS.notInLastSec) { wavePending = true; bossPending = false; bossMark = mark; } // takes the place of the 8-minute raid
+        }
         if (SAFE_MODE) { // every 4 minutes, unless the host called a raid in the last 2
-          const mark = Math.floor((state.roundDuration - state.timeLeft) / BOSS_EVERY);
           if (mark !== bossMark) { if (mark > bossMark && playerCount() > 0 && performance.now() - bossAt > 120000) queueBoss(); bossMark = mark; }
         }
-        const boss = state.tokens.get('shadow_boss');
-        if (boss) {
+        if (bossCount()) {
           bossLeft -= elapsed;
-          if (bossLeft <= 0) { state.tokens.delete('shadow_boss'); resetBoss(); announce('Boss raid over: it escaped!'); }
+          if (bossLeft <= 0) {
+            const many = bossCount() > 1, wait = wavePending;
+            for (const b of BOSSES) state.tokens.delete(b[0]);
+            resetBoss(); wavePending = wait;
+            announce(many ? 'Boss raid over: they escaped!' : 'Boss raid over: it escaped!');
+          }
           return;
         }
         if (bossWarn > 0) {
           bossWarn -= elapsed;
-          if (bossWarn <= 0) spawnBoss();
-        } else if (bossPending && playerCount() > 0 && state.roundDuration - state.timeLeft >= BOSS.notBeforeSec && state.timeLeft > BOSS.notInLastSec) {
-          bossPending = false;
+          if (bossWarn <= 0) { const late = wavePending; spawnBoss(waveNext || late); }
+        } else if ((bossPending || wavePending) && playerCount() > 0 && state.roundDuration - state.timeLeft >= BOSS.notBeforeSec && state.timeLeft > BOSS.notInLastSec) {
+          waveNext = wavePending;
+          bossPending = wavePending = false;
           bossWarn = BOSS.warnSec;
-          announce('Boss raid incoming! Get ready');
+          announce(waveNext ? 'Boss wave incoming! Get ready' : 'Boss raid incoming! Get ready');
         }
       }
 
       // players always damage the boss; the boss can hurt but never KO, and never gains HP
       function bossClash(boss, player, dmg) {
-        if (!player.isBot) bossHitters.add(player.id);
-        boss.score = Math.max(0, boss.score - dmg * 2);
-        player.score = Math.max(1, player.score - Math.min(BOSS.maxHit, dmg));
+        if (!player.isBot) boss.hitters.add(player.id);
+        const hit = Math.round(dmg * 2 * raidPower(player) * bladePower(player));
+        boss.score = Math.max(0, boss.score - hit);
+        player.score = Math.max(1, player.score - guarded(player, Math.min(BOSS.maxHit, dmg)));
         boss.r = computeRadius(boss.score, true);
         player.r = computeRadius(player.score, false);
         boss.hitFlash = player.hitFlash = 0.14;
-        spawnFloatingText(boss.x, boss.y - boss.r - 10, `-${dmg * 2}`, '#f0abfc', 12);
+        spawnFloatingText(boss.x, boss.y - boss.r - 10, `-${hit}`, '#f0abfc', 12);
         sfxHit(true);
         if (boss.score <= 0) handleKnockout(player, boss);
       }
 
-      function rewardRaid(killer) {
-        for (const id of bossHitters) {
+      function rewardRaid(killer, boss) {
+        for (const id of boss.hitters) {
           const t = state.tokens.get(id);
           if (!t) continue;
           t.score += BOSS.reward + (killer && killer.id === id ? BOSS.finalBlow : 0);
           t.r = computeRadius(t.score, false);
         }
-        announce(`Boss raid won! ${bossHitters.size} get +${BOSS.reward} HP`);
-        resetBoss();
+        const left = bossCount() - (state.tokens.has(boss.id) ? 1 : 0), n = boss.hitters.size;
+        announce(left ? `${boss.handle} down, ${left} left! ${n} get +${BOSS.reward}` : `${raidSize > 1 ? 'Boss wave' : 'Boss raid'} won! ${n} get +${BOSS.reward} HP`);
+        if (!left) { const wait = wavePending; resetBoss(); wavePending = wait; }
       }
 
       function triggerChance(sec = 12) {
@@ -2919,9 +2975,9 @@
       const PACKED_OFF = URL_PARAMS.get('packed') === '0';
       // crowd size: quick growth to about 6,400 HP, then slower, so 100K still looks bigger than 10K
       const crowdSize = (hp) => hp < 6442 ? Math.max(0.85, Math.pow(Math.max(1, hp) / 150, 0.4)) : Math.min(6.5, 4.5 + 0.35 * Math.log2(hp / 6442));
-      const weight = (t) => crowdSize(t.score) * (t.id === state.titanId ? 1.25 : 1);
+      const weight = (t) => t.isBoss ? [3.6, 3.6, 3.2, 2.9][raidSize] : crowdSize(t.score) * (t.id === state.titanId ? 1.25 : 1);
       function updatePacked(dt) {
-        const n = Math.min(state.tokens.size, MAX_ON_SCREEN);
+        const n = Math.min(playerCount(), MAX_ON_SCREEN); // bosses don't make it a crowd
         const on = !PACKED_OFF && (n > 30 || (!!state.packed && n > 24)); // must be true or false
         if (on !== !!state.packed) {
           state.packed = on;
@@ -2986,6 +3042,17 @@
         const grid = new Map();
         // every fighter charges the nearest opponent and never comes to rest
         for (const t of list) {
+          if (state.packed && t.isBoss) { // in a crowd a boss hunts one fighter after another, or it gets stuck behind big bubbles
+            let prey = state.tokens.get(t.prey);
+            t.huntT = (t.huntT || 0) - dt;
+            if (t.huntT <= 0 || !prey || prey.bench) {
+              prey = list[Math.floor(Math.random() * list.length)];
+              t.prey = prey.isBoss ? '' : prey.id; t.huntT = prey.isBoss ? 0 : 1.5;
+            }
+            const dx = prey.x - t.x, dy = prey.y - t.y, d = Math.hypot(dx, dy) || 1;
+            t.vx += (dx / d * 190 - t.vx) * Math.min(1, dt * 5); t.vy += (dy / d * 190 - t.vy) * Math.min(1, dt * 5);
+            continue;
+          }
           if (state.packed) {
             t.vx += (Math.random() - 0.5) * 220 * dt; t.vy += (Math.random() - 0.5) * 220 * dt;
             const v = Math.hypot(t.vx, t.vy);
@@ -2995,7 +3062,7 @@
           }
           let foe = null, best = Infinity;
           for (const o of list) {
-            if (o === t || o.shield > 0) continue;
+            if (o === t || o.shield > 0 || (t.isBoss && o.isBoss)) continue;
             const d = (o.x - t.x) ** 2 + (o.y - t.y) ** 2;
             if (d < best) { best = d; foe = o; }
           }
@@ -3097,7 +3164,12 @@
                   a.x -= px * push * share * 2; a.y -= py * push * share * 2;
                   b.x += px * push * (1 - share) * 2; b.y += py * push * (1 - share) * 2;
                   const now = performance.now();
-                  if (!(a.shield > 0) && !(b.shield > 0) && (a.isBoss || now - (a.hitAt || 0) > 900) && (b.isBoss || now - (b.hitAt || 0) > 900)) {
+                  if (a.isBoss || b.isBoss) { // hits on a boss have their own pause, so a busy crowd can still reach it
+                    const p = a.isBoss ? b : a;
+                    if (!p.isBoss && !(p.shield > 0) && now - (p.raidHitAt || 0) > 900) { p.raidHitAt = now; applyCombatClash(a, b, 170); }
+                    continue;
+                  }
+                  if (!(a.shield > 0) && !(b.shield > 0) && now - (a.hitAt || 0) > 900 && now - (b.hitAt || 0) > 900) {
                     a.hitAt = b.hitAt = now;
                     applyCombatClash(a, b, 170);
                   }
@@ -3345,15 +3417,23 @@
         ctx.globalAlpha = 1;
       }
 
+      // sandbox guard: a soft green glow with a bright ring that fades in its last second
+      function drawGuard(t) {
+        const a = Math.min(1, guards.get(t.id)), r = t.r + (state.packed ? 4 : 9);
+        ring(t.x, t.y, r, '#34d399', state.packed ? 7 : 14, 0.3 * a);
+        ring(t.x, t.y, r, '#d1fae5', state.packed ? 2 : 3, 0.95 * a);
+      }
+
       function drawPacked(t) {
         const r = t.r;
         drawBody(t, 1);
         const top = state.topIds.has(t.id), titan = t.id === state.titanId;
-        const color = t.isBoss ? '#e879f9' : titan || top ? '#f5c84c'
+        const color = t.isBoss ? t.accent : titan || top ? '#f5c84c'
           : t.shield > 0 ? '#7dd3fc' : t.burnT > 0 ? '#fb923c' : t.slowT > 0 ? '#a5f3fc' : WEAPONS[t.tier || 0][4] || 'rgba(255,255,255,0.4)'; // the ring is the aura in a crowd
         ring(t.x, t.y, r, color, titan || top || t.isBoss || t.tier > 0 ? 3 : 1.5, 1);
         if (top || titan || t.isBoss || t.tier > 0 || spins.has(t.id)) drawOrbitWeapons(t);
         if (t.isBoss) raidArc(t);
+        if (guards.has(t.id)) drawGuard(t);
       }
       // crowd numbers and names go on after every fighter, so big weapons never cover them
       function drawPackedText(t) {
@@ -3415,8 +3495,9 @@
           if (t.slowT > 0) ring(t.x, t.y, t.r + 3, '#a5f3fc', 5, 0.9);
           if (t.findPulse > 0) ring(t.x, t.y, t.r + 12 + Math.sin(performance.now() * 0.015) * 4, '#38bdf8', 3, t.findPulse);
           if (t.shield > 0) ring(t.x, t.y, t.r + 8, '#7dd3fc', 4, 0.7);
+          if (guards.has(t.id)) drawGuard(t);
           drawBody(t, 2);
-          ring(t.x, t.y, t.r, t.isBoss ? '#e879f9' : t.id === state.crownLeaderId ? '#f5c84c' : t.streak >= 3 ? '#f43f5e' : 'rgba(255,255,255,0.55)', 3, 1);
+          ring(t.x, t.y, t.r, t.isBoss ? t.accent : t.id === state.crownLeaderId ? '#f5c84c' : t.streak >= 3 ? '#f43f5e' : 'rgba(255,255,255,0.55)', 3, 1);
           if (t.isBoss) raidArc(t);
           if (t.id === state.titanId) blitText(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
         };
@@ -3693,6 +3774,9 @@
         add('!pause', host('pause')); add('!resume', host('resume')); add('!next', host('next'));
         group('Test shortcuts', 'Only here, not in the live game', 'tools');
         add('Boss raid now', () => { spawnBoss(); const b = state.tokens.get('shadow_boss'), sc = raidScale(); if (b) showToast(`${sc.players} fighters, average ${fmtNum(sc.avgHp)} HP: boss ${fmtNum(b.raidMax)} HP`); });
+        add('Boss wave now', () => { if (bossCount()) showToast('A raid is already on'); else spawnBoss(true); });
+        add('Jump to 7:00 (boss wave)', () => { state.timeLeft = WAVE.at + 1; waveDone = false; });
+        if (SANDBOX) add('1-coin gift: guard + spin', gift('Rose', 1));
         add('Show all weapons', () => { const list = fighters(); WEAPONS.forEach((w, i) => { if (list[i]) list[i].score = w[0] + 100; }); });
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
         add('Half go quiet', () => { let i = 0; for (const id of lastSeen.keys()) if (i++ % 2) lastSeen.set(id, -1e12); showToast('Half the viewers now count as gone'); });
@@ -3804,7 +3888,7 @@
         document.getElementById('simChanceBtn').addEventListener('click', () => triggerChance(12));
         document.getElementById('timerToggleBtn').addEventListener('click', () => { state.timerPaused = !state.timerPaused; });
         document.getElementById('simJoinBtn').addEventListener('click', () => simulateJoin(6));
-        document.getElementById('simBossBtn').addEventListener('click', spawnBoss);
+        document.getElementById('simBossBtn').addEventListener('click', () => spawnBoss());
         document.getElementById('runSelfTestBtn').addEventListener('click', runSelfTest);
         document.getElementById('resetRoundBtn').addEventListener('click', resetRound);
         document.getElementById('simGiftBtn').addEventListener('click', () => enqueueEvent({ type: 'gift', userId: 'nova_whale', handle: 'nova_whale', coins: 120 }));
@@ -3935,7 +4019,7 @@
           state.quakeT = Math.max(0, state.quakeT - elapsed);
           if (Math.ceil(state.quakeT * 3) < before) addShockwave(Math.random() * state.worldW, Math.random() * state.worldH, 150, '#f5c84c');
         }
-        for (const timers of [grows, spins]) for (const [id, left] of timers) {
+        for (const timers of TIMERS) for (const [id, left] of timers) {
           const t = state.tokens.get(id);
           if (!t || t.bench) continue; // waits for them to be on screen
           if (left > elapsed) timers.set(id, left - elapsed); else timers.delete(id);

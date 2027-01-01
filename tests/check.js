@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const mark = '      let audioCtx = null;';
 if (html.split(mark).length !== 2) throw new Error('hook line not found in ' + file);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
-fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: () => spawnBoss(), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters() };\n${mark}`));
+fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), perks: () => ({ guard: guards.size, spin: spins.size, power: (id) => bladePower(state.tokens.get(id) || { id }) }) };\n${mark}`));
 
 const clock = () => {
   let T = 1000, q = [];
@@ -25,15 +25,17 @@ const SMALL = [2700, 725, 275, 122];
 
 (async () => {
   const browser = await chromium.launch();
-  const url = (q) => `file://${dir}/${file}?mode=live&host=me${q || ''}`;
+  const url = (q, host) => `file://${dir}/${file}?mode=live&host=${host || 'me'}${q || ''}`;
   let failed = 0;
-  const check = async (name, run, q) => {
+  const only = process.argv[3]; // node tests/check.js test.html refresh   runs only the checks with that word
+  const check = async (name, run, q, host) => {
+    if (only && !name.includes(only)) return;
     const ctx = await browser.newContext({ viewport: { width: 540, height: 960 } });
     const page = await ctx.newPage(), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(clock);
     let out;
-    try { await page.goto(url(q)); out = await run(page); } catch (e) { out = [false, e.message.split('\n')[0]]; }
+    try { await page.goto(url(q, host)); out = await run(page); } catch (e) { out = [false, e.message.split('\n').slice(0, 4).join(' ')]; }
     const ok = out[0] && !errors.length;
     if (!ok) failed++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${out[1]}${errors.length ? ' ERRORS ' + errors.join('; ') : ''}`);
@@ -90,9 +92,37 @@ const SMALL = [2700, 725, 275, 122];
       __g.enq({ event: 'chat', data: { uniqueId: 'l', nickname: bold, comment: 'hi' } }); pump(0.5);
       return [__g.s.tokens.get('l').handle === bold, __g.s.tokens.get('l').handle]; })),
     check('other words approve a wish', (p) => p.evaluate(() => {
-      const left = ['!approve', '!yes', '!OK'].map((m) => { gift('u1', 'Rose', 1); pump(0.2); say('me', m); pump(0.2); return __g.wishes().length; });
+      const left = ['!approve', '!yes', '!OK', '!spin'].map((m) => { gift('u1', 'Rose', 1); pump(0.2); say('me', m); pump(0.2); return __g.wishes().length; });
       gift('u1', 'Rose', 1); pump(0.2); say('u1', '!approve'); pump(0.2); const viewer = __g.wishes().length;
-      return [left.join() === '0,0,0' && viewer === 1, `left after approving: ${left}, a viewer typing it: ${viewer} still waiting`]; })),
+      return [left.join() === '0,0,0,0' && viewer === 1, `left after approving: ${left}, a viewer typing it: ${viewer} still waiting`]; })),
+    check('!dash from a host handles the oldest gift', (p) => p.evaluate(() => {
+      fill(3); gift('u1', 'Rose', 1); gift('u1', 'Doughnut', 30); pump(0.2); const n = () => __g.wishes().length;
+      say('u2', '!dash'); pump(0.2); const a = n(); say('me', '!dash'); pump(0.2); const b = n(); say('me', '!dash'); pump(0.2); const c = n(); say('me', '!dash'); pump(0.2);
+      return [`${a}${b}${c}${n()}` === '2100', `waiting: viewer ${a}, host ${b}, then ${c}`]; })),
+    check('a second host account works', (p) => p.evaluate(() => { gift('u1', 'Rose', 1); pump(0.2); say('stranger', '!spin'); pump(0.2); const a = __g.wishes().length; say('Helper', '!spin'); pump(0.2); return [a === 1 && !__g.wishes().length, 'helper approved, stranger ignored']; }), '', 'me,@helper'),
+    check('boss HP follows the room', (p) => p.evaluate(() => {
+      fill(3); const few = __g.scale().hp; fill(20); const more = __g.scale().hp;
+      for (const t of __g.s.tokens.values()) t.score = 5000; const strong = __g.scale().hp;
+      return [few < more && more * 2 < strong, `3 new players ${few}, 20 new ${more}, 20 with 5K each ${strong}`]; })),
+    ...[[8, 2], [43, 3]].map(([n, want]) => check(`boss wave at 7:00 (${n} players)`, (p) => p.evaluate(([n, want]) => {
+      fill(n, [8500, 7200, 3300]); const s = __g.s, B = () => [...s.tokens.values()].filter((t) => t.isBoss);
+      s.timeLeft = 422; pump(1); const early = B().length; pump(8); const b = B(), names = new Set(b.map((t) => t.handle)).size, hpOk = b.every((t) => t.raidMax >= 600);
+      const low = []; for (const x of b) { const other = B().filter((t) => t !== x).map((t) => t.score); x.score = 1; pump(0); low.push(other.every((v) => v > 1)); x.score = x.raidMax; }
+      b.forEach((t) => { t.score = 1e7; }); pump(30); const alive = [...s.tokens.values()].filter((t) => !t.isBoss).every((t) => t.score > 0);
+      pump(50); const gone = B().length; let again = 0; for (let i = 0; i < 60; i++) { pump(1); again = Math.max(again, B().length); }
+      return [early === 0 && b.length === want && names === want && hpOk && alive && gone === 0 && again <= 1, `${b.length} bosses with ${b[0] && b[0].raidMax} HP each, gone after the timer, later raids ${again}`]; }, [n, want]))),
+    check('each wave boss rewards its own fighters', (p) => p.evaluate(() => {
+      fill(8); const s = __g.s; __g.boss(true); const B = () => [...s.tokens.values()].filter((t) => t.isBoss), [a, b] = B();
+      const t = s.tokens.get('u1'); a.hitters.clear(); b.hitters.clear(); a.hitters.add('u1'); s.timerPaused = true; const was = t.score;
+      a.score = 1; let i = 0; while (s.tokens.has(a.id) && i++ < 600) pump(1 / 60); const left = B().length, got = t.score - was;
+      return [left === 1 && got >= 250 && s.tokens.has(b.id), `first boss down, ${left} left, u1 got ${got}`]; })),
+    check('a refresh after the wave does not repeat it', async (p) => {
+      await p.evaluate(() => { fill(8); __g.s.timeLeft = 421; pump(90); __g.save(); }); await p.goto('about:blank'); await p.goto(url());
+      return p.evaluate(() => { let max = 0; for (let i = 0; i < 15; i++) { pump(1); max = Math.max(max, [...__g.s.tokens.values()].filter((t) => t.isBoss).length); } return [max === 0 && __g.s.timeLeft < 420, `clock ${Math.round(__g.s.timeLeft)}, bosses ${max}`]; }); }),
+    check('a Rose gives no shield or damage in the live rules', (p) => p.evaluate(() => { fill(5); gift('u1', 'Rose', 1); pump(0.2); say('me', '!spin'); pump(0.2); return [!__g.perks().guard && __g.perks().power('u1') === 1 && __g.perks().spin === 1, 'fast blades only']; })),
+    ...(file === 'test.html' ? [check('sandbox: a Rose gives guard and a small damage boost', async (p) => {
+      await p.goto(`file://${dir}/${file}?sandbox=1`);
+      return p.evaluate(() => { pump(1); gift('zed', 'Rose', 1); say('zed', 'hi'); pump(1); gift('zed', 'Rose', 1); pump(0.5); const a = __g.perks(), on = a.guard > 0 && a.power('zed') === 1.2; pump(12); const b = __g.perks(); return [on && !b.guard && b.power('zed') === 1, `damage x${a.power('zed')} after it ends`]; }); })] : []),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     check('!dash moves a fighter in a crowd', (p) => p.evaluate(() => { fill(43); let sum = 0; for (let i = 0; i < 43; i++) { const t = __g.s.tokens.get('u' + i); say('u' + i, '!dash'); const x = t.x, y = t.y; pump(0.5); sum += Math.hypot(t.x - x, t.y - y); } return [sum / 43 > 30, `${Math.round(sum / 43)} px`]; })),
     ...[[3, []], [43, BIG], [100, BIG]].map(([n, h]) => check(`boss can be beaten (${n} players)`, async (p) => {
