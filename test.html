@@ -1647,7 +1647,7 @@
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
-      const VERSION = 'v1.4';
+      const VERSION = 'v1.5';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
@@ -2632,7 +2632,7 @@
       const weight = (t) => Math.min(4.5, Math.max(0.85, Math.pow(Math.max(1, t.score) / 150, 0.4))) * (t.id === state.titanId ? 1.25 : 1);
       function updatePacked(dt) {
         const n = Math.min(state.tokens.size, MAX_ON_SCREEN);
-        const on = !PACKED_OFF && (n > 30 || (state.packed && n > 24));
+        const on = !PACKED_OFF && (n > 30 || (!!state.packed && n > 24)); // must be true or false
         if (on !== !!state.packed) {
           state.packed = on;
           state.unit = 0;
@@ -2946,7 +2946,7 @@
         const r = Math.round(t.r);
         const rec = t.avatarUrl ? getAvatarRecord(t.avatarUrl) : null;
         const img = rec && rec.status === 'ok' ? rec.circle : null;
-        const ring = t.hitFlash > 0 ? '#ffffff' : t.isBoss ? '#e879f9'
+        const ring = t.isBoss ? '#e879f9'
           : t.id === state.crownLeaderId ? '#f5c84c' : t.streak >= 3 ? '#f43f5e' : 'rgba(255,255,255,0.55)';
         const initials = Array.from(t.handle).slice(0, 2).join('').toUpperCase();
         return sprite(`b|${img ? t.avatarUrl : t.color + initials}|${r}|${ring}`, r * 2 + 6, r * 2 + 6, (g) => {
@@ -3030,7 +3030,8 @@
 
         const s = state.mobileScale;
         const nameFont = Math.max(Math.round(13 * s), Math.round(12 / state.zoom));
-        const tokens = Array.from(state.tokens.values()).filter((t) => !t.bench).sort((a, b) => a.r - b.r);
+        const tokens = Array.from(state.tokens.values()).filter((t) => !t.bench)
+          .sort((a, b) => Math.floor(a.r / 6) - Math.floor(b.r / 6) || (a.id < b.id ? -1 : 1)) // steady draw order;
         for (const t of tokens) {
           if (state.packed) { drawPacked(t); continue; }
           if (t.trail) {
@@ -3047,13 +3048,13 @@
           if (t.findPulse > 0) ring(t.x, t.y, t.r + 12 + Math.sin(performance.now() * 0.015) * 4, '#38bdf8', 3, t.findPulse);
           if (t.crownT > 0) ring(t.x, t.y, t.r + 7, '#f5c84c', 5, 0.75);
           if (t.milestone) ring(t.x, t.y, t.r + 13 + Math.sin(performance.now() * 0.006) * 4, ['#f5c84c', '#f472b6', '#22d3ee'][t.milestone - 1], 4, 0.8);
-          if (t.shield > 0) ring(t.x, t.y, t.r + 8, '#7dd3fc', 4, 0.5 + 0.4 * Math.abs(Math.sin(t.shield * 7)));
+          if (t.shield > 0) ring(t.x, t.y, t.r + 8, '#7dd3fc', 4, 0.7);
           blit(bodySprite(t), t.x, t.y);
           if (t.id === state.titanId) blit(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
           const y = t.y + t.r + 4 + nameFont / 2;
           const label = textSprite(Array.from(t.handle).slice(0, state.tokens.size > 30 ? 8 : 10).join(''), nameFont, t.isBoss ? '#f5d0fe' : '#ffffff');
           t.labelHalf = label.w / 2;
-          if (state.topIds.has(t.id) || t.hitFlash > 0) {
+          if (state.topIds.has(t.id)) {
             ctx.fillStyle = 'rgba(7,4,13,0.72)';
             ctx.fillRect(t.x - label.w / 2, y - nameFont * 0.7, label.w, nameFont * 2.4);
           }
@@ -3099,9 +3100,14 @@
         if (banner && banner.classList.contains('hidden') === on) banner.classList.toggle('hidden', !on);
         if (on) setText('chanceCountdown', `${Math.ceil(state.chanceSecondsLeft)}s`);
 
-        const top = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss).sort((a, b) => b.score - a.score).slice(0, 3);
+        const top = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss)
+          .sort((a, b) => b.score - a.score || state.topIds.has(b.id) - state.topIds.has(a.id)).slice(0, 3);
         state.crownLeaderId = top[0] ? top[0].id : null;
-        state.topIds = new Set(top.map((t) => t.id));
+        // move highlights at most every 2s, so they don't hop between fighters
+        if (performance.now() - (state.topAt || 0) > 2000 || !state.topIds.size) {
+          state.topAt = performance.now();
+          state.topIds = new Set(top.map((t) => t.id));
+        }
 
         const leadersKey = top.map((t) => `${t.id}:${Math.floor(t.score)}`).join('|');
         if (leadersKey !== state.lastLeadersKey) {
