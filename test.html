@@ -1436,21 +1436,16 @@
     #leaderChips span:nth-child(2) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     #koFeed { min-height: 25px; }  /* reserved, so the arena does not jump on a KO */
     #koFeed > div { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #viewerGuide { padding-left: 6px; padding-right: 6px; }
-    #viewerGuide .grid { gap: 4px; }
-    #viewerGuide .grid > div { min-width: 0; padding-left: 1px; padding-right: 1px; }
-    #viewerGuide .grid > div > div { white-space: nowrap; letter-spacing: -0.2px; }
     #leaderChips > div { font-size: 14px; }
     #koFeed > div { font-size: 14px; }
-    #viewerGuide .guide-head { font-size: 14px; }
-    #viewerGuide .grid { font-size: 12px; }
     #bridgePanel { zoom: 1.25; }
 
     /* crowd mode: slim header so the arena can fill the screen */
     #packedHint { display: none; }
     .packed #packedHint { display: block; }
-    .safe #viewerGuide, .safe #supporters, .safe #bossGoal { display: none !important; }
-    .packed #viewerGuide, .packed #hintRow, .packed #supporters, .packed #koFeed { display: none; }
+    .packed #hintRow, .packed #koFeed { display: none; }
+    /* on stream the overlay is display only; the H key still works for the host */
+    .live, .live * { pointer-events: none !important; }
 
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -1490,37 +1485,10 @@
           </div>
         </div>
 
-      <!-- On-Screen Viewer Guide (sized for phone legibility) -->
-      <div id="viewerGuide" class="hud-chrome glass-pill rounded-xl px-2.5 py-2 pointer-events-none">
-        <div class="guide-head flex items-center justify-between gap-2 text-[11px] font-bold text-purple-100 border-b border-amber-400/20 pb-1 mb-1.5">
-          <span><span class="text-amber-300">JOIN:</span> Comment / Like / Follow</span>
-          <span class="text-amber-200/95">Tap ❤️ to Power Up!</span>
-        </div>
-        <div class="grid grid-cols-4 gap-1.5 text-center text-[10px] leading-tight">
-          <div class="rounded-lg bg-black/50 border border-cyan-400/30 px-1 py-1">
-            <div class="font-extrabold text-cyan-200">🌹 Rose (1)</div>
-            <div class="text-slate-200">+Speed &amp; Blade</div>
-          </div>
-          <div class="rounded-lg bg-black/50 border border-amber-400/35 px-1 py-1">
-            <div class="font-extrabold text-amber-200">🍩 Doughnut (30)</div>
-            <div class="text-slate-200">Shockwave Push</div>
-          </div>
-          <div class="rounded-lg bg-black/50 border border-purple-400/40 px-1 py-1">
-            <div class="font-extrabold text-purple-200">👑 Crown (99)</div>
-            <div class="text-slate-200">2x Power &amp; Aura</div>
-          </div>
-          <div class="rounded-lg bg-black/50 border border-rose-400/45 px-1 py-1">
-            <div class="font-extrabold text-rose-200">🥊 Gloves (299)</div>
-            <div class="text-slate-200">TITAN Battle Axe!</div>
-          </div>
-        </div>
-      </div>
-
-        <div id="packedHint" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-amber-100">Tap ❤️ to grow! 🌹 speed 🍩 push 👑 2x 🥊 axe</div>
+        <div id="packedHint" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-amber-100">Comment to join · !dash to charge · !find yourself</div>
         <div id="waitingInfo" class="hidden glass-pill rounded-lg px-2 py-1 text-center text-[13px] font-bold text-amber-200"></div>
-        <div id="hintRow" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-purple-100">Type <b class="text-amber-300">!dash</b> to charge, <b class="text-amber-300">!find</b> to spot yourself. <span id="bossGoal" class="text-rose-200"></span></div>
+        <div id="hintRow" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-purple-100">Comment to join. Type <b class="text-amber-300">!dash</b> to charge, <b class="text-amber-300">!find</b> to spot yourself.</div>
         <div id="leaderChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
-        <div id="supporters" class="hidden text-center text-[12px] font-bold text-amber-200 truncate"></div>
         <div id="koFeed" class="flex flex-col gap-1 items-start max-w-full"></div>
 
         <div id="chanceBanner" class="hidden chance-banner rounded-xl px-3 py-1.5 text-center">
@@ -1598,6 +1566,7 @@
               <span id="connStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">Idle</span>
             </div>
             <input id="wsUrlInput" type="text" placeholder="ws://127.0.0.1:21213" value="ws://127.0.0.1:21213" class="w-full rounded-lg bg-black/50 border border-white/15 px-2.5 py-1.5 text-[11px] text-white" />
+            <div id="lastGift" class="text-[11px] text-amber-100">Last gift: none yet</div>
             <div class="flex gap-1.5">
               <button id="connectWsBtn" type="button" class="flex-1 rounded-lg py-1.5 text-[11px] font-bold bg-indigo-600 hover:bg-indigo-500 text-white">Connect WS</button>
               <button id="pollHttpBtn" type="button" class="flex-1 rounded-lg py-1.5 text-[11px] font-bold bg-violet-800 hover:bg-violet-700 text-white">Toggle HTTP Poll</button>
@@ -1648,14 +1617,36 @@
       const PODIUM_SECONDS = Math.min(10, Math.max(8, Number(URL_PARAMS.get('podium')) || 8));
       const SHOWDOWN_SECONDS = 30;
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 300));
-      const VERSION = 'v1.6';
-      // Safe mode: no tap or gift prompts, no bots, only comments join, gifts get thanks but no power
-      const SAFE_MODE = true, BOSS_EVERY = 240;
+      const VERSION = 'v1.7';
       // boss raid event: tune here
       const BOSS = { seconds: 60, hpPerPlayer: 100, minHp: 600, maxHp: 3000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
       const IS_TEST = /test\.html$/i.test(window.location.pathname);
+      // SANDBOX: test.html without ?mode=live. Everything else is SAFE, always: only comments join,
+      // no bots or fake crowd, and gifts get a thank-you but no effect. ?safe=1 previews safe rules with the Bridge.
+      const SANDBOX = IS_TEST && !IS_LIVE_MODE && URL_PARAMS.get('safe') !== '1';
+      const SAFE_MODE = !SANDBOX, BOSS_EVERY = 240;
       const SUFFIX = IS_TEST ? '_test' : ''; // tester never touches live saves
+
+      // Gift effects, SANDBOX only. Matched by giftId, then giftName, then coin band (highest minCoins that fits).
+      // Names and IDs differ by region: read the real ones from "Last gift" in the Bridge and add them here.
+      const GIFT_RULES = {
+        rose:     { ids: [5655], names: ['rose'],                     minCoins: 1,   hpPerCoin: 12, speedSec: 10 },
+        doughnut: { ids: [],     names: ['doughnut', 'donut'],        minCoins: 30,  hpPerCoin: 12, push: 520 },
+        crown:    { ids: [],     names: ['crown', 'little crown'],    minCoins: 99,  hpPerCoin: 12, crownSec: 30 },
+        gloves:   { ids: [],     names: ['boxing gloves', 'gloves'],  minCoins: 299, hpFlat: 10500, crownSec: 30 }
+      };
+      function resolveGiftRule(gift) {
+        const rules = Object.entries(GIFT_RULES);
+        const id = Number(gift.giftId) || 0;
+        const name = String(gift.giftName || '').trim().toLowerCase();
+        const coins = Number(gift.unitCoins) || 1;
+        const find = (by, test) => { const r = rules.find(([, rule]) => test(rule)); return r && { key: r[0], by, ...r[1] }; };
+        return (id && find('id', (r) => r.ids.includes(id)))
+          || (name && find('name', (r) => r.names.includes(name)))
+          || rules.filter(([, r]) => coins >= r.minCoins).map(([key, r]) => ({ key, by: 'coins', ...r }))
+            .sort((a, b) => b.minCoins - a.minCoins)[0];
+      }
       const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
 
       const MIN_RADIUS = 24;
@@ -1962,7 +1953,7 @@
       }
 
       // ---- viewer features ----
-      const SAVE_KEY = 'kingdom_rumble_fighters_v1' + SUFFIX;
+      const SAVE_KEY = 'kingdom_rumble_fighters_v2' + SUFFIX; // v1 saves hold HP from gifts
       const MIN_PLAYERS = 6, LIKE_GOAL = 1000;
       const BOT_NAMES = ['BOT Rex', 'BOT Pip', 'BOT Zed', 'BOT Moo', 'BOT Ace', 'BOT Kiki'];
       let store = { fighters: {}, gifters: {}, likes: 0 };
@@ -1984,11 +1975,7 @@
       setInterval(saveFighters, 5000);
       window.addEventListener('pagehide', saveFighters);
 
-      if (SAFE_MODE) {
-        document.getElementById('arenaFrame').classList.add('safe');
-        document.getElementById('packedHint').textContent = 'Comment to join · !dash to charge · !find yourself';
-        document.getElementById('hintRow').insertAdjacentText('afterbegin', 'Comment to join. ');
-      }
+      if (IS_LIVE_MODE) document.body.classList.add('live');
 
       const welcomes = [];
       let welcoming = false;
@@ -2019,24 +2006,6 @@
           }
         }
         if (type !== 'join' && t.bench && !t.boosted) { t.boosted = true; t.queuedAt -= 60000; }
-        if (type !== 'gift') return;
-        t.giftAt = performance.now();
-        state.rosterDirty = true;
-        const total = Math.max(1, Number(ev.coins || ev.deltaScore || ev.diamondCount) || 30);
-        const unit = Number(ev.unitCoins) || total;
-        const g = store.gifters[id] || { h: t.handle, c: 0 };
-        g.h = t.handle; g.c += total; store.gifters[id] = g;
-        if (unit >= 99) {            // Crown and above: wins clashes with double damage
-          t.crownT = Math.min(120, (t.crownT || 0) + 30);
-        } else if (unit >= 30) {     // Doughnut: push everyone nearby
-          for (const o of state.tokens.values()) {
-            if (o === t) continue;
-            const dx = o.x - t.x, dy = o.y - t.y, d = Math.hypot(dx, dy) || 1;
-            if (d < 240) { o.vx += (dx / d) * 520; o.vy += (dy / d) * 520; }
-          }
-        } else {                     // Rose: speed and an extra blade
-          t.speedT = Math.min(60, (t.speedT || 0) + 10);
-        }
       }
 
       let botClock = 0;
@@ -2132,7 +2101,7 @@
           card('🚀 Highest climb', climber, climber ? `Peak ${fmtNum(climber.peak)} HP${climber.peak >= 10000 ? ' (10K+ badge)' : ''}` : '');
           const note = document.createElement('div');
           note.className = 'text-[15px] font-bold text-rose-200';
-          note.textContent = `${state.finalKo ? `Final KO: ${state.finalKo}. ` : ''}${SAFE_MODE ? 'Next round starts soon!' : 'Tap ❤️ now to start with 150 HP!'}`;
+          note.textContent = `${state.finalKo ? `Final KO: ${state.finalKo}. ` : ''}Next round starts soon!`;
           list.appendChild(note);
         }
         setText('podiumCountdown', String(PODIUM_SECONDS));
@@ -2422,10 +2391,13 @@
         else { weaponHit(a, b); weaponHit(b, a); }
       }
 
+      // a streak gift (giftType 1) repeats until repeatEnd; only the final message counts
+      const streakOpen = (g) => Number(g.giftType) === 1 && ![true, 1, '1', 'true'].includes(g.repeatEnd);
+
       // TikFinity sends { event, data }; the game uses { type, ... }
       function normalizeEvent(raw) {
         if (!raw || typeof raw !== 'object') return null;
-        if (!raw.event) return raw;
+        if (!raw.event) return raw.type === 'gift' && streakOpen(raw) ? null : raw;
         const type = String(raw.event).toLowerCase();
         if (!['chat', 'gift', 'like', 'follow', 'share', 'member'].includes(type)) return null;
         const d = raw.data || {};
@@ -2440,11 +2412,16 @@
         };
         if (!ev.userId) return null;
         if (type === 'gift') {
-          // streak gifts repeat until repeatEnd; count only the final message
-          if (Number(d.giftType) === 1 && !d.repeatEnd) return null;
-          const unit = Number(d.diamondCount) || 1;
-          ev.unitCoins = unit;
-          ev.coins = unit * Math.max(1, Number(d.repeatCount) || 1);
+          const g = d.giftDetails || d.gift || {}; // some connector versions nest the details
+          const first = (...v) => v.find((x) => x !== undefined && x !== null && x !== '');
+          ev.giftId = Number(first(d.giftId, g.giftId, g.id)) || 0;
+          ev.giftName = String(first(d.giftName, g.giftName, g.name) || '');
+          ev.giftType = Number(first(d.giftType, g.giftType, g.type)) || 0;
+          ev.repeatEnd = first(d.repeatEnd, g.repeatEnd);
+          ev.unitCoins = Math.max(1, Number(first(d.diamondCount, g.diamondCount)) || 1);
+          ev.repeatCount = Math.max(1, Number(first(d.repeatCount, g.repeatCount)) || 1);
+          ev.coins = ev.unitCoins * ev.repeatCount;
+          if (streakOpen(ev)) return null;
         }
         return ev;
       }
@@ -2477,6 +2454,42 @@
         q.push({ ...raw });
       }
 
+      function giftInfo(ev) {
+        const count = Math.max(1, Number(ev.repeatCount) || 1);
+        const total = Math.max(1, Number(ev.coins || ev.deltaScore) || (Number(ev.diamondCount) || 1) * count);
+        const unitCoins = Number(ev.unitCoins || ev.diamondCount) || Math.max(1, Math.round(total / count));
+        return { giftId: ev.giftId, giftName: ev.giftName, unitCoins, count, total };
+      }
+
+      // Bridge readout, so the host can copy real gift IDs and names into GIFT_RULES
+      function noteGift(ev) {
+        const g = giftInfo(ev), r = resolveGiftRule(g);
+        setText('lastGift', `Last gift: ${g.giftName || 'no name'} (ID ${g.giftId || '?'}) x${g.count} → ${r.key}, by ${r.by}${SAFE_MODE ? ' (effect off: safe)' : ''}`);
+      }
+
+      function applyGift(ev, who, mult) {
+        if (SAFE_MODE) return; // second lock
+        const g = giftInfo(ev), rule = resolveGiftRule(g);
+        const bonus = (rule.hpFlat ? rule.hpFlat * g.count : g.total * rule.hpPerCoin) * mult;
+        const t = upsertToken({ ...who, deltaScore: bonus });
+        const big = !!rule.hpFlat, color = big ? '#f43f5e' : rule.crownSec ? '#f5c84c' : '#38bdf8';
+        t.giftAt = performance.now();
+        state.rosterDirty = true;
+        addShockwave(t.x, t.y, big ? 220 : rule.crownSec ? 170 : 105, color);
+        spawnFloatingText(t.x, t.y - t.r - 14, `+${fmtNum(bonus)}`, big ? '#fda4af' : '#38bdf8', 14);
+        // timed effects stack with the streak, up to a cap
+        if (rule.speedSec) t.speedT = Math.min(60, (t.speedT || 0) + rule.speedSec * g.count);
+        if (rule.crownSec) t.crownT = Math.min(120, (t.crownT || 0) + rule.crownSec * g.count);
+        if (rule.push) {
+          const force = rule.push * Math.min(1.6, 1 + (g.count - 1) * 0.1);
+          for (const o of state.tokens.values()) {
+            if (o === t) continue;
+            const dx = o.x - t.x, dy = o.y - t.y, d = Math.hypot(dx, dy) || 1;
+            if (d < 240) { o.vx += (dx / d) * force; o.vy += (dy / d) * force; }
+          }
+        }
+      }
+
       function drainSpawnQueue() {
         let count = 0;
         while (state.spawnQueue.length > 0 && count < 20) {
@@ -2489,6 +2502,9 @@
           const mult = state.chanceSecondsLeft > 0 ? 2 : 1;
           const isNew = !state.tokens.has(String(userId));
 
+          if (type === 'gift') noteGift(ev);
+
+          // SAFE GATE: nothing below runs for likes, follows, shares, joins or gifts on stream
           if (SAFE_MODE && type !== 'chat') {
             if (type === 'gift') announce(`Thank you, ${sanitizeHandle(handle)}!`);
             continue;
@@ -2501,12 +2517,7 @@
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: likes * mult });
             tok.findPulse = 1.6;
           } else if (type === 'gift') {
-            const coins = Math.max(1, Number(ev.coins || ev.deltaScore || ev.diamondCount) || 30);
-            const unit = Number(ev.unitCoins) || coins;
-            const bonus = unit >= 299 ? 10500 * Math.max(1, Math.round(coins / unit)) : coins * 12;
-            const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: bonus * mult });
-            addShockwave(tok.x, tok.y, coins >= 299 ? 220 : coins >= 99 ? 170 : 105, coins >= 299 ? '#f43f5e' : coins >= 99 ? '#f5c84c' : '#38bdf8');
-            spawnFloatingText(tok.x, tok.y - tok.r - 14, `+${fmtNum(bonus * mult)}`, coins >= 299 ? '#fda4af' : '#38bdf8', 14);
+            applyGift(ev, { userId, handle, avatarUrl }, mult);
           } else if (type === 'chat') {
             const msg = String(ev.message || ev.comment || '').trim().toLowerCase();
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: SAFE_MODE ? 0 : 5 * mult });
@@ -2535,6 +2546,7 @@
       }
 
       function simulateJoin(n = 8) {
+        if (!IS_TEST || IS_LIVE_MODE) return;
         for (let i = 0; i < n; i++) {
           const name = DEMO_NAMES[Math.floor(Math.random() * DEMO_NAMES.length)] + Math.floor(Math.random() * 99);
           enqueueEvent({ type: SAFE_MODE ? 'chat' : 'join', userId: name, handle: name, deltaScore: 80 + Math.floor(Math.random() * 200) });
@@ -3141,15 +3153,10 @@
           `).join('');
         }
 
-        setText('bossGoal', `Boss in ${LIKE_GOAL - (store.likes % LIKE_GOAL)} likes`);
-        const fans = Object.values(store.gifters).sort((a, b) => b.c - a.c).slice(0, 3);
-        const fanEl = $('supporters');
-        fanEl.classList.toggle('hidden', !fans.length || state.tokens.size > 10);
         const waiting = state.waiting || 0;
         $('waitingInfo').classList.toggle('hidden', !waiting);
         $('hintRow').classList.toggle('hidden', waiting > 0);
-        setText('waitingInfo', `${waiting} waiting. A KO lets the next in. ${SAFE_MODE ? '' : 'Tap ❤️ to skip ahead!'}`);
-        setText('supporters', `Top gifters: ${fans.map((f) => `${f.h} ${fmtNum(f.c)}`).join(', ')}`);
+        setText('waitingInfo', `${waiting} waiting. A KO lets the next in.`);
 
         const cutoff = performance.now() - 3000;
         state.koFeed = state.koFeed.filter((k) => k.id > cutoff);
@@ -3254,9 +3261,13 @@
 
       // extra buttons that exist only in test.html
       function setupTester() {
-        document.getElementById('versionTag').textContent = IS_TEST ? `${VERSION} TEST` : VERSION;
+        document.getElementById('versionTag').textContent = SANDBOX ? `${VERSION} SANDBOX` : IS_TEST ? `${VERSION} TEST` : VERSION;
         const join = document.getElementById('simJoinBtn');
-        if (!IS_TEST || !join) return;
+        if (!IS_TEST) { // the live file keeps host controls but nothing that fakes viewers or gifts
+          ['simJoinBtn', 'simGiftBtn', 'simClashBtn', 'autoCrowdBtn'].forEach((id) => document.getElementById(id).remove());
+          document.getElementById('jsonPayloadInput').closest('section').remove();
+          return;
+        }
         const add = (label, run) => {
           const b = document.createElement('button');
           b.type = 'button'; b.className = join.className; b.textContent = label;
@@ -3264,7 +3275,15 @@
           join.parentElement.appendChild(b);
         };
         let n = 0;
-        add('+50 viewers', () => { for (let i = 0; i < 50; i++) { const id = `tester${++n}`; enqueueEvent({ type: 'join', userId: id, handle: id }); } });
+        add('+50 viewers', () => { for (let i = 0; i < 50; i++) { const id = `tester${++n}`; enqueueEvent({ type: 'chat', userId: id, handle: id }); } });
+        const gift = (giftName, diamondCount, repeatCount) => () => {
+          const t = leader(), id = t ? t.id : 'gifter';
+          enqueueEvent({ event: 'gift', data: { uniqueId: id, nickname: t ? t.handle : id, giftName, diamondCount, repeatCount, giftType: 1, repeatEnd: true } });
+        };
+        add('Rose x10', gift('Rose', 1, 10));
+        add('Doughnut', gift('Doughnut', 30, 1));
+        add('Crown', gift('Crown', 99, 1));
+        add('Gloves', gift('Boxing Gloves', 299, 1));
         add('Big gift', () => { const t = leader(); enqueueEvent({ type: 'gift', userId: t ? t.id : 'whale', handle: t ? t.handle : 'whale', coins: 5000 }); });
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
       }
@@ -3274,6 +3293,7 @@
         new BroadcastChannel('kingdom_rumble_events' + SUFFIX).onmessage = (ev) => enqueueEvent(ev.data);
       }
       window.addEventListener('message', (ev) => {
+        if (SAFE_MODE) return; // any page could post here
         if (ev && ev.data && typeof ev.data === 'object' && (ev.data.type || ev.data.event)) enqueueEvent(ev.data);
       });
 
@@ -3469,7 +3489,7 @@
 
         if (state.chanceSecondsLeft > 0) state.chanceSecondsLeft = Math.max(0, state.chanceSecondsLeft - elapsed);
 
-        if (state.autoCrowd && !IS_LIVE_MODE) {
+        if (state.autoCrowd && IS_TEST && !IS_LIVE_MODE) {
           state.autoCrowdTimer += dt;
           if (state.autoCrowdTimer >= 1.6) {
             state.autoCrowdTimer = 0;
@@ -3516,13 +3536,12 @@
         document.getElementById('wsUrlInput').value = LIVE_WS_URL;
         connectWebSocket(LIVE_WS_URL);
         connectHttp(HTTP_URL);
-        showToast('LIVE Mode active — waiting for TikFinity events.');
       } else {
         simulateJoin(0);
       }
 
       syncHUD();
-      runSelfTest();
+      if (!IS_LIVE_MODE) runSelfTest();
       requestAnimationFrame(tick);
     })();
   </script>
