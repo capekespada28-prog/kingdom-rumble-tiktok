@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const mark = '      let audioCtx = null;';
 if (html.split(mark).length !== 2) throw new Error('hook line not found in ' + file);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
-fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), careers: () => careers, level: (id) => levelOf(careers[id]), title: (id) => titleOf(careers[id]), effects: (id) => ({ spin: spins.has(id), shake: state.quakeT > 0, grow: grows.has(id) }), view: () => ({ ...view }), perks: () => ({ guard: guards.size, spin: spins.size, power: (id) => bladePower(state.tokens.get(id) || { id }) }) };\n${mark}`));
+fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), careers: () => careers, level: (id) => levelOf(careers[id]), title: (id) => titleOf(careers[id]), effects: (id) => ({ spin: spins.has(id), shake: state.quakeT > 0, grow: grows.has(id) }), view: () => ({ ...view }), perks: () => ({ guard: guards.size, spin: spins.size, armor: (id) => armor.get(id) || 0 }) };\n${mark}`));
 
 const clock = () => {
   let T = 1000, q = [];
@@ -46,6 +46,20 @@ const SMALL = [2700, 725, 275, 122];
   // average over a few games, because fights are random
   const avg = async (page, n, fn, arg) => { let sum = 0; for (let i = 0; i < n; i++) { await page.evaluate(() => localStorage.clear()); await page.goto('about:blank'); await page.goto(url()); sum += await page.evaluate(fn, arg); } return Math.round(sum / n); };
 
+  // six still fighters, one gift each time: what does everybody lose?
+  const powers = (on) => (p) => p.evaluate((on) => {
+    fill(6); const s = __g.s, T = (i) => s.tokens.get('u' + i), HP = [2000, 1000, 500, 150, 5000, 100];
+    const set = (near) => { for (let i = 0; i < 6; i++) { const t = T(i); t.score = HP[i]; t.shield = 0; t.vx = t.vy = 0; t.tapUntil = 0; } };
+    const hold = (sec, near) => { for (let k = 0; k < sec * 60; k++) { for (let i = 0; i < 6; i++) { const t = T(i); t.x = i === 0 ? 150 : 90 + (i % 2) * 300; t.y = 95 + Math.floor(i / 2) * 165; if (near && i === 1) { t.x = T(0).x + T(0).r + t.r + 24; t.y = T(0).y; } t.vx = t.vy = 0; } pump(1 / 60); } };
+    const lost = () => HP.map((h, i) => h - T(i).score);
+    const send = (g, c) => { gift('u0', g, c); pump(0.05); say('me', '!spin'); };
+    set(); hold(1); set(); send('Rose', 1); hold(11, true); const spin = lost(); T(1).shield = 0;
+    hold(1); set(); send('Finger Heart', 5); hold(4); const shake = lost();
+    set(); send('Ten Coin Gift', 10); hold(1); const armor = __g.perks().armor('u0'); gift('u1', 'Finger Heart', 5); pump(0.05); say('me', '!spin'); hold(4); const left = __g.perks().armor('u0'), covered = HP[0] - T(0).score; hold(18); const gone = __g.perks().guard === 0;
+    const none = (a) => a.every((v) => v === 0);
+    return [on ? spin[1] >= 180 && spin[1] <= 220 && spin[0] === 0 && shake[0] === 0 && shake[4] === 300 && shake[1] === 271 && shake[2] >= 130 && shake[2] <= 150 && T(5).score > 0 && armor === 300 && left === 0 && covered === 0 && gone
+      : none(spin) && none(shake) && armor === 0 && covered === 0 && gone, JSON.stringify({ hp: HP, lostToBlades: spin, lostToShake: shake, shield: [armor, left], covered, gone })];
+  }, on);
   const tapGain = (players, hps, who) => check(`taps raise HP (${players} players, #${who + 1})`, async (p) => {
     const net = await avg(p, 4, ([n, h, id]) => { fill(n, h); const a = hp(id); for (let i = 0; i < 20; i++) { tap(id, 15); pump(2); } return hp(id) - a; }, [players, hps, 'u' + who]);
     return [net >= 400, `300 taps in 40s = ${net} HP (want 400 or more)`];
@@ -121,10 +135,8 @@ const SMALL = [2700, 725, 275, 122];
     check('a refresh after the wave does not repeat it', async (p) => {
       await p.evaluate(() => { fill(8); __g.s.timeLeft = 421; pump(90); __g.save(); }); await p.goto('about:blank'); await p.goto(url());
       return p.evaluate(() => { let max = 0; for (let i = 0; i < 15; i++) { pump(1); max = Math.max(max, [...__g.s.tokens.values()].filter((t) => t.isBoss).length); } return [max === 0 && __g.s.timeLeft < 420, `clock ${Math.round(__g.s.timeLeft)}, bosses ${max}`]; }); }),
-    check('a Rose gives no shield or damage in the live rules', (p) => p.evaluate(() => { fill(5); gift('u1', 'Rose', 1); pump(0.2); say('me', '!spin'); pump(0.2); return [!__g.perks().guard && __g.perks().power('u1') === 1 && __g.perks().spin === 1, 'fast blades only']; })),
-    ...(file === 'test.html' ? [check('sandbox: a Rose gives guard and a small damage boost', async (p) => {
-      await p.goto(`file://${dir}/${file}?sandbox=1`);
-      return p.evaluate(() => { pump(1); gift('zed', 'Rose', 1); say('zed', 'hi'); pump(1); gift('zed', 'Rose', 1); pump(0.5); const a = __g.perks(), on = a.guard > 0 && a.power('zed') === 1.2; pump(12); const b = __g.perks(); return [on && !b.guard && b.power('zed') === 1, `damage x${a.power('zed')} after it ends`]; }); })] : []),
+    check('gifts only look nice without &power=1', powers(false)),
+    check('gift powers with &power=1: blades, shake, shield', powers(true), '&power=1'),
     check('taps and hits grow every 5 minutes', (p) => p.evaluate(() => {
       say('solo', 'hi'); pump(1); const s = __g.s, out = [];
       for (const left of [800, 500, 200]) { s.timeLeft = left; pump(0.1); const a = hp('solo'); tap('solo', 20000); pump(0.2); out.push((hp('solo') - a) / 20000); [...s.tokens.values()].filter((t) => t.isBoss).forEach((t) => s.tokens.delete(t.id)); }
@@ -171,7 +183,7 @@ const SMALL = [2700, 725, 275, 122];
     check('levels give no HP or damage', (p) => p.evaluate(() => {
       __g.careers().vip = { xp: 90000, rounds: 99, wins: 20, streak: 0, kos: 500, raids: 50, blows: 9, at: 1 };
       say('vip', 'hi'); say('new', 'hi'); pump(0.4); const v = __g.s.tokens.get('vip'), n = __g.s.tokens.get('new');
-      return [__g.level('vip') > 30 && v.score === n.score && v.r === n.r && (v.tier || 0) === (n.tier || 0) && __g.perks().power('vip') === __g.perks().power('new'), `level ${__g.level('vip')}: ${v.score} HP, new viewer: ${n.score} HP`]; })),
+      return [__g.level('vip') > 30 && v.score === n.score && v.r === n.r && (v.tier || 0) === (n.tier || 0), `level ${__g.level('vip')}: ${v.score} HP, new viewer: ${n.score} HP`]; })),
     check('!level answers once, not in a flood', async (p) => {
       await p.evaluate(() => { __g.careers().u0 = { xp: 2500, rounds: 9, wins: 3, streak: 0, kos: 5, raids: 1, blows: 0, at: 1 }; fill(1); }); await p.waitForTimeout(2200);
       const texts = await p.evaluate(() => { say('u0', '!level'); pump(0.3); const a = document.getElementById('welcome').textContent; for (let i = 0; i < 5; i++) say('u0', '!level'); pump(0.5); return a; }); await p.waitForTimeout(2200);
@@ -183,9 +195,9 @@ const SMALL = [2700, 725, 275, 122];
         for (const t of s.tokens.values()) t.shield = 99; const before = hp0(); // shields stop the fighting, so only a gift could change HP
         gift('u1', 'Rose', 1); gift('u1', 'Rose', 1); gift('u2', 'Rose', 1); gift('u0', 'Lion', 30000); pump(0.3); const at0 = left();
         pump(5.2); const at5 = left(), gain = hp0() - before; pump(5.2); const at10 = left();
-        gift('u0', 'Rose', 1); pump(0.3); s.timeLeft = 0.2; pump(7); const podium = left(); return { at0, at5, at10, podium, phase: s.phase, gain, perk: __g.perks().power('u1') }; });
+        gift('u0', 'Rose', 1); pump(0.3); s.timeLeft = 0.2; pump(7); const podium = left(); return { at0, at5, at10, podium, phase: s.phase, gain, perk: __g.perks().guard }; });
       const all = 'u1:spin,u1:spin,u2:spin,u0:thanks', good = q ? r.at5 === 'u2:spin,u0:thanks' && r.at10 === 'u0:thanks' : r.at5 === all && r.at10 === all;
-      return [r.at0 === all && good && r.podium.endsWith('u0:spin') && r.phase === 'ROUND_END' && r.gain === 0 && r.perk === 1, JSON.stringify(r)]; })),
+      return [r.at0 === all && good && r.podium.endsWith('u0:spin') && r.phase === 'ROUND_END' && r.gain === 0 && r.perk === 0, JSON.stringify(r)]; })),
     ...[['small game', 12], ['crowd', 42]].map(([word, n]) => check(`a giant never covers a boss: ${word}`, (p) => p.evaluate((n) => {
       fill(n); const s = __g.s, grown = s.tokens.get('u1'); grown.color = '#00ff00'; grown.score = 90000; pump(4); __g.boss(); pump(0.5); // a full-grown giant and a beaten-down, smaller boss
       const boss = s.tokens.get('shadow_boss'), big = s.tokens.get('u1'), g = document.getElementById('rumbleCanvas').getContext('2d'); let worst = 0;

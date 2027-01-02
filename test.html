@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v3.9.1';
+      const VERSION = 'v4.0';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -1651,15 +1651,19 @@
       const SAFE_MODE = !SANDBOX, BOSS_EVERY = 240;
       // A gift that makes its sender stronger is for the sandbox only. In SAFE_MODE a Rose is a look the host approves:
       // fast blades, no shield and no extra damage.
-      const GIFT_PERKS = SANDBOX;
+      // Gift powers: off in the live game unless its link has &power=1, because gifts that change a fight can look like selling power.
+      const GIFT_PERKS = SANDBOX || URL_PARAMS.get('power') === '1' || (IS_TEST && !IS_LIVE_MODE && URL_PARAMS.get('power') !== '0');
+      // A fighter loses about 10 HP a second in normal fights (measured: 5 to 15), so the powers are set from that number.
+      const POWER = { bladeDamage: 10, bladeEvery: 0.5,  // 20 HP a second to everyone the fast blades touch
+        shake: 100, shakePart: 0.1,                      // 100 HP a second to everyone else, but never more than 10% of their HP
+        armor: 300 };                                    // about 1.5 times what 20 seconds of fighting cost; hits use it up
       const SUFFIX = IS_TEST ? '_test' : ''; // tester never touches live saves
 
       // Viewer Wishes. A gift never acts by itself: it joins a list, and the host approves or skips it
       // (host.html, or !do / !skip from the host's own account). No wish may make the sender stronger.
       // Keep this in step with host.html and with the wish names in LIVE Studio.
       const GIFT_RULES = {
-        spin:   { ids: [5655], names: ['rose'],         coins: 1,  label: 'Blade Spin', seconds: 10,
-                  guardSeconds: 5, guardTakes: 0.35, damage: 1.2 }, // these three work only with GIFT_PERKS
+        spin:   { ids: [5655], names: ['rose'],         coins: 1,  label: 'Blade Spin', seconds: 10 },
         shake:  { ids: [],     names: ['finger heart'], coins: 5,  label: 'Arena Shake', seconds: 3 },
         grow:   { ids: [],     names: [],               coins: 10, label: 'Grow Big', seconds: 20 }
       };
@@ -2007,7 +2011,7 @@
       }
 
       function spawnFloatingText(x, y, text, color = '#fde68a', size = 13) {
-        if (state.tokens.size > 10 && String(text).startsWith('-')) return; // no damage numbers in a crowd
+        if (text === '-0' || (state.tokens.size > 10 && String(text).startsWith('-'))) return; // no damage numbers in a crowd
         if (state.floatingTexts.length >= 4) state.floatingTexts.shift();
         state.floatingTexts.push({ x, y, text, color, size, vy: -40, life: 0.9, maxLife: 0.9 });
       }
@@ -2652,8 +2656,7 @@
         const winner = upset ? small : big, loser = upset ? big : small;
         const full = upset ? Math.round(Math.max(dmg, big.score * FAIR.upsetPart))
           : loser.score < FAIR.weakBelow ? Math.max(2, Math.round(dmg * FAIR.weakDamage)) : dmg;
-        const sharp = Math.round(full * bladePower(winner));
-        const hit = guarded(loser, performance.now() < (loser.tapUntil || 0) ? Math.max(2, Math.round(sharp * FAIR.tapDamage)) : sharp);
+        const hit = guarded(loser, performance.now() < (loser.tapUntil || 0) ? Math.max(2, Math.round(full * FAIR.tapDamage)) : full);
         const king = upset && loser.id === state.crownLeaderId;
         const gain = upset ? Math.round(hit * (king ? FAIR.kingSteal : FAIR.upsetSteal)) : steal;
         loser.score = Math.max(0, loser.score - hit);
@@ -2770,9 +2773,38 @@
       // ---- wishes: gifts wait here until the host decides ----
       const wishes = [];
       const spins = new Map(); // userId -> seconds of fast blades left; a look only, blades never decide a hit
-      const guards = new Map(); // userId -> seconds of guard left; stays empty unless GIFT_PERKS
-      const guarded = (t, dmg) => guards.has(t.id) ? Math.max(1, Math.round(dmg * GIFT_RULES.spin.guardTakes)) : dmg;
-      const bladePower = (t) => GIFT_PERKS && spins.has(t.id) ? GIFT_RULES.spin.damage : 1; // never stacks
+      const guards = new Map(); // userId -> seconds of shield left; stays empty unless GIFT_PERKS
+      const armor = new Map(); // userId -> damage that shield can still take
+      // the shield takes the damage first; what it can't take comes through
+      function guarded(t, dmg) {
+        if (!guards.has(t.id)) return dmg;
+        const left = armor.get(t.id) || 0, taken = Math.min(left, dmg);
+        armor.set(t.id, left - taken);
+        if (left - taken <= 0) { guards.delete(t.id); armor.delete(t.id); addShockwave(t.x, t.y, t.r + 50, '#34d399'); }
+        return dmg - taken;
+      }
+      let shakeBy = '', bladeT = 0;
+      // fast blades hurt everyone they touch; a shake hurts everyone but its sender, and never knocks anyone out
+      function giftPowers(elapsed, shakeTick) {
+        if (!GIFT_PERKS) return;
+        if (shakeTick) for (const t of state.tokens.values()) {
+          if (t.isBoss || t.bench !== false || t.id === shakeBy || t.shield > 0 || t.score < 10) continue;
+          const hit = guarded(t, Math.min(POWER.shake, Math.floor(t.score * POWER.shakePart)));
+          t.score -= hit; t.hitFlash = 0.14;
+          if (!state.packed) t.r = computeRadius(t.score, false);
+          if (hit) spawnFloatingText(t.x, t.y - t.r - 10, `-${hit}`, '#fda4af', 13);
+        }
+        if (!spins.size) { bladeT = 0; return; }
+        bladeT += elapsed;
+        if (bladeT < POWER.bladeEvery) return;
+        bladeT = 0;
+        for (const id of spins.keys()) {
+          const t = state.tokens.get(id);
+          if (!t || t.bench !== false || t.shield > 0) continue;
+          const reach = t.r + 24 * weaponScale(t.r);
+          for (const o of [...state.tokens.values()]) if (o !== t && o.bench === false && Math.hypot(o.x - t.x, o.y - t.y) < reach + o.r) hurt(o, POWER.bladeDamage, t);
+        }
+      }
       const grows = new Map(); // userId -> seconds left as a giant
       const TIMERS = [grows, spins, guards];
       let wishNo = 0;
@@ -2791,7 +2823,7 @@
         const userId = String(ev.userId || ev.uniqueId || ev.handle || 'viewer');
         const wish = { no: ++wishNo, key: rule.key, label: rule.label, userId, who: sanitizeHandle(ev.handle || ev.nickname || userId),
           gift: String(ev.giftName || 'Gift').slice(0, 40), giftId: Number(ev.giftId) || 0, count };
-        if (GIFT_PERKS && wish.key === 'spin') { grantWish(wish); return; } // sandbox: acts at once
+        if (SANDBOX && wish.key === 'spin') { grantWish(wish); return; } // sandbox: acts at once
         wishes.push(wish);
         if (wishes.length > 100) wishes.shift();
         if (GIFT_TUNES_ON) playTune(tuneFor(rule.key, ev.giftName || ev.giftId)); // a sound only: the wish still waits for the host
@@ -2805,18 +2837,18 @@
           const t = state.tokens.get(w.userId);
           spins.set(w.userId, GIFT_RULES.spin.seconds); // the time runs only while they are on screen
           if (spins.size > 500) spins.delete(spins.keys().next().value);
-          if (GIFT_PERKS) { // a new gift restarts the time, it never adds up
-            guards.set(w.userId, GIFT_RULES.spin.guardSeconds);
-            if (guards.size > 500) guards.delete(guards.keys().next().value);
-          }
           if (t) { t.findPulse = 3; addShockwave(t.x, t.y, t.r + 90, '#38bdf8'); }
           announce(`Blade spin: ${w.who}!`);
         } else if (w.key === 'shake') {
-          state.quakeT = GIFT_RULES.shake.seconds; // moves the picture, never the fighters
+          state.quakeT = GIFT_RULES.shake.seconds; shakeBy = w.userId; // moves the picture; hurts only with GIFT_PERKS
           announce('Arena shake!');
         } else if (w.key === 'grow') {
           grows.set(w.userId, GIFT_RULES.grow.seconds); // the time runs only while they are on screen
           if (grows.size > 500) grows.delete(grows.keys().next().value);
+          if (GIFT_PERKS) { // a new gift refills the shield, it never adds up
+            guards.set(w.userId, GIFT_RULES.grow.seconds); armor.set(w.userId, POWER.armor);
+            if (armor.size > 500) armor.delete(armor.keys().next().value);
+          }
           announce(`New giant: ${w.who}!`);
         }
       }
@@ -3103,7 +3135,7 @@
       // players always damage the boss; the boss can hurt but never KO, and never gains HP
       function bossClash(boss, player, dmg) {
         if (!player.isBot) boss.hitters.add(player.id);
-        const hit = Math.round(dmg * 2 * raidPower(player) * bladePower(player));
+        const hit = Math.round(dmg * 2 * raidPower(player));
         boss.score = Math.max(0, boss.score - hit);
         player.score = Math.max(1, player.score - guarded(player, Math.min(BOSS.maxHit, dmg)));
         boss.r = computeRadius(boss.score, true);
@@ -3199,7 +3231,7 @@
         state.worldH = Math.max(200, arenaBottom() - arenaTop()) / state.zoom;
         let sum = 0;
         for (const t of state.tokens.values()) if (!t.bench) sum += weight(t) ** 2;
-        const goal = Math.min(30, Math.sqrt(0.82 * (state.worldW * state.worldH - barArea()) / (Math.PI * Math.max(1, sum))));
+        const goal = Math.min(30, Math.sqrt((0.82 - 0.22 * Math.min(1, Math.max(0, n - 35) / 25)) * (state.worldW * state.worldH - barArea()) / (Math.PI * Math.max(1, sum))));
         state.unit = state.unit ? state.unit + (goal - state.unit) * Math.min(1, dt * 4) : goal;
         for (const t of state.tokens.values()) {
           const goalR = Math.min(80, state.unit * weight(t));
@@ -3748,11 +3780,13 @@
         ctx.globalAlpha = 1;
       }
 
-      // sandbox guard: a soft green glow with a bright ring that fades in its last second
+      // shield: a soft green glow; the bright ring gets shorter as hits use it up
       function drawGuard(t) {
-        const a = Math.min(1, guards.get(t.id)), r = t.r + (state.packed ? 4 : 9);
+        const a = Math.min(1, guards.get(t.id)), r = t.r * giantScale(t) + (state.packed ? 4 : 9);
         ring(t.x, t.y, r, '#34d399', state.packed ? 7 : 14, 0.3 * a);
-        ring(t.x, t.y, r, '#d1fae5', state.packed ? 2 : 3, 0.95 * a);
+        ctx.globalAlpha = 0.95 * a; ctx.strokeStyle = '#d1fae5'; ctx.lineWidth = state.packed ? 3 : 4;
+        ctx.beginPath(); ctx.arc(t.x, t.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (armor.get(t.id) || 0) / POWER.armor); ctx.stroke();
+        ctx.globalAlpha = 1;
       }
 
       function drawPacked(t) {
@@ -4122,7 +4156,7 @@
         add('Boss raid now', () => { spawnBoss(); const b = state.tokens.get('shadow_boss'), sc = raidScale(); if (b) showToast(`${sc.players} fighters, average ${fmtNum(sc.avgHp)} HP: boss ${fmtNum(b.raidMax)} HP`); });
         add('Boss wave now', () => { if (bossCount()) showToast('A raid is already on'); else spawnBoss(true); });
         add('Jump to 7:00 (boss wave)', () => { state.timeLeft = WAVE.at + 1; waveDone = false; });
-        if (SANDBOX) add('1-coin gift: guard + spin', gift('Rose', 1));
+        if (SANDBOX) add('Rose at once', gift('Rose', 1));
         add('Show all weapons', () => { const list = fighters(); WEAPONS.forEach((w, i) => { if (list[i]) list[i].score = w[0] + 100; }); });
         add('Give sample levels', () => { [1650, 6000, 16000, 26000, 230, 2100].forEach((xp, i) => { const t = fighters()[i]; if (t) careers[t.id] = { xp, rounds: 30, wins: [3, 12, 0, 5, 0, 0][i], streak: [3, 0, 0, 0, 0, 0][i], kos: 210, raids: 9, blows: i === 3 ? 6 : 0, at: Date.now() }; }); });
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
@@ -4361,11 +4395,13 @@
           requestAnimationFrame(tick);
           return;
         }
+        const secondsBefore = Math.ceil(state.quakeT);
         if (state.quakeT > 0) {
           const before = Math.ceil(state.quakeT * 3);
           state.quakeT = Math.max(0, state.quakeT - elapsed);
           if (Math.ceil(state.quakeT * 3) < before) addShockwave(Math.random() * state.worldW, Math.random() * state.worldH, 150, '#f5c84c');
         }
+        giftPowers(elapsed, Math.ceil(state.quakeT) < secondsBefore);
         for (const timers of TIMERS) for (const [id, left] of timers) {
           const t = state.tokens.get(id);
           if (!t || t.bench) continue; // waits for them to be on screen
