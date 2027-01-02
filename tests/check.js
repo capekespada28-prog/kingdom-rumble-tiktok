@@ -205,7 +205,7 @@ const SMALL = [2700, 725, 275, 122];
     check('HP rush: 10 s on screen, taps x3, then normal', (p) => p.evaluate(() => {
       const s = __g.s, text = () => { const e = document.getElementById('hostBanner'); return e.classList.contains('hidden') ? '' : e.textContent; };
       say('a', 'hi'); pump(9);
-      const per = () => { const b = hp('a'); tap('a', 2000); pump(0.05); return (hp('a') - b) / 2000; };
+      const per = () => { for (const t of s.tokens.values()) t.shield = 9; const b = hp('a'); tap('a', 2000); pump(0.05); return (hp('a') - b) / 2000; }; // shields: a clash must not change the count
       const before = per(); s.timeLeft = 720.5; pump(1); const warn = text(), early = per(); pump(5); const on = text(), rush = per(); pump(10); const late = [text(), per()]; pump(9); const after = per();
       const starts = [800, 540, 300, 120].map((at) => { s.timeLeft = at + 0.5; pump(1); const r = /^HP RUSH/.test(text()); pump(30); return r ? 1 : 0; }).join('');
       say('x', '!rush'); pump(0.2); const viewer = text(); say('me', '!rush'); pump(0.2); const resting = text(); s.timeLeft = 200; pump(60); say('me', '!rush'); pump(0.2); const host = text();

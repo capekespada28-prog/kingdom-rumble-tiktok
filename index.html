@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v3.9';
+      const VERSION = 'v3.9.1';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -3231,6 +3231,7 @@
         for (const t of state.tokens.values()) t.r = computeRadius(t.score, t.isBoss);
       }
 
+      const CROWD_SPEED = 115, CROWD_BOUNCE = 170, CROWD_HIT_MS = 1150; // chase, bounce apart, pause between two hits on a fighter
       function stepPhysics(dt) {
         updateCamera(dt);
         const w = state.worldW;
@@ -3261,10 +3262,24 @@
             continue;
           }
           if (state.packed) {
-            t.vx += (Math.random() - 0.5) * 220 * dt; t.vy += (Math.random() - 0.5) * 220 * dt;
-            const v = Math.hypot(t.vx, t.vy);
-            const cap = t.dashT > 0 ? FAIR.dashSpeed : t.slowT > 0 ? 15 : 70; // a dash must beat the crowd speed limit
-            if (v > cap) { t.vx *= cap / v; t.vy *= cap / v; }
+            if (t.dashT > 0) { // a dash keeps its own direction and beats the crowd speed
+              const v = Math.hypot(t.vx, t.vy);
+              if (v > FAIR.dashSpeed) { t.vx *= FAIR.dashSpeed / v; t.vy *= FAIR.dashSpeed / v; }
+              continue;
+            }
+            if (t.bounceT > 0) { t.bounceT -= dt; continue; } // flying apart after a bump
+            // everyone chases one fighter after another across the arena, or a crowd settles and looks frozen
+            let prey = state.tokens.get(t.prey);
+            t.huntT = (t.huntT || 0) - dt;
+            if (t.huntT <= 0 || !prey || prey.bench) {
+              prey = list[Math.floor(Math.random() * list.length)];
+              t.prey = prey.id; t.huntT = 1.5 + Math.random() * 2;
+            }
+            if (prey !== t) {
+              const dx = prey.x - t.x, dy = prey.y - t.y, d = Math.hypot(dx, dy) || 1;
+              const go = t.slowT > 0 ? 15 : CROWD_SPEED, turn = Math.min(1, dt * 3);
+              t.vx += (dx / d * go - t.vx) * turn; t.vy += (dy / d * go - t.vy) * turn;
+            }
             continue;
           }
           let foe = null, best = Infinity;
@@ -3371,12 +3386,18 @@
                   a.x -= px * push * share * 2; a.y -= py * push * share * 2;
                   b.x += px * push * (1 - share) * 2; b.y += py * push * (1 - share) * 2;
                   const now = performance.now();
+                  for (const [t, way] of [[a, -1], [b, 1]]) { // bump: fly apart, then chase someone else
+                    if (t.isBoss || t.dashT > 0 || t.slowT > 0 || t.bounceT > 0) continue;
+                    const spread = (Math.random() - 0.5) * 1.4, c = Math.cos(spread), n = Math.sin(spread);
+                    t.vx = way * (px * c - py * n) * CROWD_BOUNCE; t.vy = way * (px * n + py * c) * CROWD_BOUNCE;
+                    t.bounceT = 0.25 + Math.random() * 0.2; t.huntT = 0;
+                  }
                   if (a.isBoss || b.isBoss) { // hits on a boss have their own pause, so a busy crowd can still reach it
                     const p = a.isBoss ? b : a;
-                    if (!p.isBoss && !(p.shield > 0) && now - (p.raidHitAt || 0) > 900) { p.raidHitAt = now; applyCombatClash(a, b, 170); }
+                    if (!p.isBoss && !(p.shield > 0) && now - (p.raidHitAt || 0) > 1250) { p.raidHitAt = now; applyCombatClash(a, b, 170); }
                     continue;
                   }
-                  if (!(a.shield > 0) && !(b.shield > 0) && now - (a.hitAt || 0) > 900 && now - (b.hitAt || 0) > 900) {
+                  if (!(a.shield > 0) && !(b.shield > 0) && now - (a.hitAt || 0) > CROWD_HIT_MS && now - (b.hitAt || 0) > CROWD_HIT_MS) {
                     a.hitAt = b.hitAt = now;
                     applyCombatClash(a, b, 170);
                   }
