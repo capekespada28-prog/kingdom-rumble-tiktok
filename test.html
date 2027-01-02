@@ -1470,7 +1470,7 @@
           </div>
 
           <button id="timerToggleBtn" type="button" title="Click to pause/resume timer" class="glass-pill rounded-full px-3.5 py-1.5 flex items-center gap-1.5 pointer-events-auto hover:border-amber-300 transition">
-            <span class="text-[11px] uppercase tracking-wider text-amber-300/85 font-bold">Round</span>
+            <span id="roundWord" class="text-[11px] uppercase tracking-wider text-amber-300/85 font-bold">Round</span>
             <span id="timerDisplay" class="text-[15px] font-black tabular-nums text-white">00:00</span>
           </button>
 
@@ -1509,7 +1509,7 @@
       <!-- Round Winner Podium Overlay -->
       <div id="podiumOverlay" class="hidden absolute inset-0 z-40 bg-black/85 flex flex-col items-center justify-center px-6 text-center" style="padding-top:var(--hud-top-offset);padding-bottom:var(--arena-bottom-pad)">
         <div class="text-xs font-extrabold uppercase tracking-[0.25em] text-amber-300 mb-1">Round Complete</div>
-        <h2 class="text-2xl font-black text-white mb-4">Kingdom Champions</h2>
+        <h2 id="podiumTitle" class="text-2xl font-black text-white mb-4">Kingdom Champions</h2>
         <div id="podiumList" class="w-full flex flex-col gap-2 mb-3"></div>
         <div class="text-[22px] font-black text-purple-100"><span id="podiumCountdown"></span></div>
       </div>
@@ -1623,11 +1623,11 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v4.1';
+      const VERSION = 'v4.3';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
-      const BOSS = { hard: 0.8, seconds: 60, perCrowdFighter: 225, smallRoom: 3500, minHp: 600, maxHp: 500000, reward: 300, finalBlow: 500,
+      const BOSS = { hard: 0.8, seconds: 60, perCrowdFighter: 225, smallRoom: 2900, minHp: 600, maxHp: 500000, reward: 300, finalBlow: 500,
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
       // the boss wave: once per round, when the clock reaches `at`. Each boss gets `share` of a normal raid's HP.
       const WAVE = { at: 420, seconds: 75, bigRoom: 20, share: { 2: 0.95, 3: 0.95 } };
@@ -1953,7 +1953,7 @@
       // damage from a weapon effect, credited to its owner
       function hurt(victim, amount, source) {
         if (!state.tokens.has(victim.id) || victim.shield > 0 || victim.score <= 0) return;
-        if (victim.isBoss && source && !source.isBot) { victim.hitters.add(source.id); dealt(victim, source.id, Math.min(amount, victim.score)); }
+        if (victim.isBoss && source && !source.isBot && !giftHit) { victim.hitters.add(source.id); dealt(victim, source.id, Math.min(amount, victim.score)); }
         amount = guarded(victim, amount);
         victim.score = Math.max(0, victim.score - amount);
         victim.r = computeRadius(victim.score, victim.isBoss);
@@ -2093,6 +2093,7 @@
         const data = { at: Date.now(), phase: state.phase, timeLeft: state.timeLeft, finalKo: state.finalKo, titan: state.titanId, bossMark, wave: waveDone && !wavePending && !waveNext, king: kingDone && !kingPending && !kingNext, kingNews,
           here: here.map((t) => ({ id: t.id, h: t.handle, a: t.avatarUrl, ago: Math.round(performance.now() - (lastSeen.get(t.id) || 0)) })),
           round: Array.from(state.round.values()).sort((a, b) => b.peak - a.peak).slice(0, 200),
+          night, finalNext, finalists: [...finalists],
           wishes, wishNo };
         try { localStorage.setItem(ROUND_KEY, JSON.stringify(data)); } catch (_) {}
       }
@@ -2106,13 +2107,16 @@
           if (!(away >= 0 && away < RESUME_MS)) { store.fighters = {}; return; }
           for (const w of (d.wishes || []).slice(-100)) if (w && w.key) wishes.push(w);
           wishNo = Number(d.wishNo) || 0;
+          for (const [id, n] of Object.entries(d.night || {})) if (n && n.pts > 0) night[id] = { pts: Number(n.pts), kos: Number(n.kos) || 0, handle: String(n.handle || id) };
+          finalNext = !!d.finalNext;
           const same = d.phase === 'PLAY' && d.timeLeft > 0;
           if (!same) store.fighters = {}; // it stopped on the winners screen: next round
           for (const p of d.here || []) {
             lastSeen.set(String(p.id), performance.now() - (Number(p.ago) || 0) - away);
             upsertToken({ userId: p.id, handle: p.h, avatarUrl: p.a });
           }
-          if (!same) return;
+          if (!same) { if (finalNext) startFinal(pickFinalists((d.here || []).map((p) => String(p.id)))); return; }
+          for (const id of d.finalists || []) finalists.add(String(id));
           state.timeLeft = Math.min(state.roundDuration, Number(d.timeLeft));
           state.finalKo = String(d.finalKo || '');
           if (state.tokens.has(d.titan)) state.titanId = d.titan;
@@ -2130,7 +2134,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|restart|HP rush|king |king\b|the boss!|bosses|SHOWDOWN|^(Thank you|Blade spin|Arena shake|New giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|restart|HP rush|king |king\b|the boss!|bosses|SHOWDOWN|GRAND FINAL|Grand Final|in the final|^(Thank you|Blade spin|Arena shake|New giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2138,7 +2142,7 @@
           const m = welcomes.shift();
           welcoming = !!m;
           el.classList.toggle('hidden', !m);
-          if (m) { el.textContent = m; setTimeout(next, m.startsWith('Thank you') || /beat the boss!|KING|King Slayer/.test(m) ? 3500 : 1800); }
+          if (m) { el.textContent = m; setTimeout(next, m.startsWith('Thank you') || /beat the boss!|KING|King Slayer|GRAND FINAL/.test(m) ? 3500 : 1800); }
         };
         next();
       }
@@ -2293,7 +2297,7 @@
           const saved = JSON.parse(localStorage.getItem(CAREER_KEY)) || {};
           for (const id of Object.keys(saved)) {
             const from = saved[id], c = { at: Number(from && from.at) || 0 };
-            for (const k of ['xp', 'rounds', 'wins', 'streak', 'kos', 'raids', 'blows', 'kings', 'slays']) c[k] = Math.max(0, Number(from && from[k]) || 0);
+            for (const k of ['xp', 'rounds', 'wins', 'streak', 'kos', 'raids', 'blows', 'kings', 'slays', 'nights']) c[k] = Math.max(0, Number(from && from[k]) || 0);
             careers[id] = c;
           }
         } catch (_) {}
@@ -2302,6 +2306,7 @@
       const levelColor = (level) => (LEVEL_LOOKS.find(([from]) => level >= from) || [0, ''])[1];
       function titleOf(c) {
         if (!c) return '';
+        if (c.nights) return c.nights > 1 ? `${c.nights}x Night Champion` : 'Night Champion';
         if (c.streak >= 3) return `${c.streak} wins in a row`;
         if (c.wins >= 10) return 'Legend';
         if (c.blows >= 5) return 'Boss Slayer';
@@ -2311,6 +2316,55 @@
         return c.rounds >= 25 ? 'Veteran' : '';
       }
       const rankText = (c) => `Lv ${levelOf(c)}${titleOf(c) ? `, ${titleOf(c)}` : ''}`;
+      // ---- Grand Final. Wins, knockouts and bosses count all stream. The host's !final makes the next round the final:
+      // everyone plays, but only the best players of the stream can win it. Gifts never count.
+      const FINAL = { places: 10, small: 5, bigRoom: 20, lock: 60 };
+      let night = Object.create(null); // id -> { pts, kos, handle }, for this stream only
+      let finalNext = false;
+      const finalists = new Set(); // empty outside the Grand Final
+      const short = (name) => Array.from(String(name)).slice(0, 12).join('');
+      function payNight(all, champ) {
+        for (const r of all) {
+          const pts = Math.min(XP.maxKos, r.kos) * XP.ko + (r.raids || 0) * XP.raid + (r.blows || 0) * XP.finalBlow + (r.king ? XP.king : 0) + (r.slay ? XP.slayer : 0) + (r === champ && all.length >= XP.winPlayers ? XP.win : 0);
+          if (!pts) continue;
+          const n = night[r.id] || (night[r.id] = { pts: 0, kos: 0 });
+          n.pts += pts; n.kos += r.kos; n.handle = r.handle;
+        }
+      }
+      const nightRank = (ids) => ids.filter((id) => night[id]).sort((a, b) => night[b].pts - night[a].pts || night[b].kos - night[a].kos);
+      const pickFinalists = (ids) => nightRank(ids).slice(0, ids.length >= FINAL.bigRoom ? FINAL.places : FINAL.small);
+      function callFinal(off) {
+        if (ENDLESS) return;
+        if (off) { if (finalNext) { finalNext = false; announce('Grand Final cancelled'); } return; }
+        if (finalists.size) { announce('The Grand Final is on!'); return; }
+        finalNext = true;
+        announce('Next round: GRAND FINAL!');
+      }
+      function startFinal(ids) {
+        finalists.clear();
+        if (ids.length < 2) { announce('Grand Final: not enough players yet'); return; } // it stays planned for the next round
+        finalNext = false;
+        ids.forEach((id) => finalists.add(id));
+        announce(`GRAND FINAL: ${ids.length} fight for the title!`);
+        sfxTierUp();
+      }
+      // a finalist who left gives the place to the next best player; not in the last minute
+      function manageFinal() {
+        if (!finalists.size || state.timeLeft <= FINAL.lock) return;
+        for (const id of finalists) {
+          if (isActive(id)) continue;
+          const next = nightRank(Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss && !finalists.has(t.id) && isActive(t.id)).map((t) => t.id))[0];
+          if (!next) return;
+          finalists.delete(id); finalists.add(next);
+          announce(`${short(state.tokens.get(next).handle)} is now in the final!`);
+        }
+      }
+      // most HP among the finalists still on the map
+      function finalWinner(all) {
+        const here = all.filter((r) => finalists.has(r.id));
+        const hpNow = (r) => state.tokens.has(r.id) ? 1e9 + state.tokens.get(r.id).score : r.peak;
+        return here.sort((a, b) => hpNow(b) - hpNow(a))[0] || null;
+      }
       function payCareers(all, champ) {
         const wins = champ && all.length >= XP.winPlayers, ups = [];
         for (const r of all) {
@@ -2336,6 +2390,17 @@
         const c = careers[t.id];
         announce(`${Array.from(t.handle).slice(0, 12).join('')}: ${rankText(c)}${c && c.wins ? `, ${c.wins} win${c.wins > 1 ? 's' : ''}` : ''}`);
       }
+      // finalists wear a gold crown
+      function drawCrown(t) {
+        if (t.bench || !finalists.has(t.id)) return;
+        const r = t.r * giantScale(t), w = Math.max(11, r * 0.52), h = w * 0.95, y = t.y - r * 0.93;
+        ctx.beginPath(); ctx.moveTo(t.x - w, y);
+        for (const [x, up] of [[-1.1, 1], [-0.5, 0.5], [0, 1.25], [0.5, 0.5], [1.1, 1], [1, 0]]) ctx.lineTo(t.x + x * w, y - up * h);
+        ctx.closePath(); ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#07040d'; ctx.lineWidth = 4; ctx.stroke();
+        ctx.fillStyle = '#fbbf24'; ctx.fill();
+        ctx.strokeStyle = '#fff7c2'; ctx.lineWidth = 1.5; ctx.stroke();
+      }
       function drawLevelBadge(t) {
         if (t.isBoss || t.isBot) return;
         const level = levelOf(careers[t.id]), r = t.r * giantScale(t);
@@ -2351,10 +2416,16 @@
         checkForUpdate();
         for (const t of state.tokens.values()) if (!t.isBot && !t.isBoss) record(t);
         const all = Array.from(state.round.values());
-        const champ = state.round.get(state.titanId) || all.slice().sort((a, b) => b.score - a.score)[0];
+        const isFinal = finalists.size > 0, best = all.slice().sort((a, b) => b.score - a.score)[0];
+        const champ = isFinal ? finalWinner(all) : state.round.get(state.titanId) || all.slice().sort((a, b) => b.score - a.score)[0];
         const killer = all.filter((r) => r.kos > 0).sort((a, b) => b.kos - a.kos)[0];
         const climber = all.slice().sort((a, b) => b.peak - a.peak)[0];
+        payNight(all, champ);
         const ups = payCareers(all, champ);
+        if (isFinal && champ && careers[champ.id]) {
+          const c = careers[champ.id]; c.nights = (c.nights || 0) + 1;
+          if (IS_LIVE_MODE) try { localStorage.setItem(CAREER_KEY, JSON.stringify(careers)); } catch (_) {}
+        }
         state.phase = 'ROUND_END';
         state.endAt = now + PODIUM_SECONDS * 1000;
         state.early.clear();
@@ -2373,9 +2444,14 @@
             row.appendChild(box);
             list.appendChild(row);
           };
-          card('👑 Champion', champ, champ ? `${fmtNum(champ.score)} HP${champ.id === state.titanId ? ', Titan crown holder' : ''} · ${rankText(careers[champ.id])}` : '');
+          setText('podiumTitle', isFinal ? 'Grand Final' : 'Kingdom Champions');
+          if (isFinal) {
+            card('👑 CHAMPION OF THE NIGHT', champ, champ ? `${fmtNum(champ.score)} HP · best of ${finalists.size} finalists` : '');
+            if (champ) { const row = list.lastChild; row.style.border = '2px solid #f5c84c'; row.style.boxShadow = '0 0 34px rgba(245,200,76,0.55)'; row.style.padding = '18px 14px'; }
+            if (best && best !== champ) card('💪 Top fighter', best, `${fmtNum(best.score)} HP`);
+          } else card('👑 Champion', champ, champ ? `${fmtNum(champ.score)} HP${champ.id === state.titanId ? ', Titan crown holder' : ''} · ${rankText(careers[champ.id])}` : '');
           card('⚔ Top killer', killer, killer ? `${killer.kos} KOs` : '');
-          card('🚀 Highest climb', climber, climber ? `Peak ${fmtNum(climber.peak)} HP${climber.peak >= 10000 ? ' (10K+ badge)' : ''}` : '');
+          if (!isFinal) card('🚀 Highest climb', climber, climber ? `Peak ${fmtNum(climber.peak)} HP${climber.peak >= 10000 ? ' (10K+ badge)' : ''}` : '');
           const note = document.createElement('div');
           note.className = 'text-[15px] font-bold text-rose-200';
           if (ups.length) {
@@ -2390,10 +2466,18 @@
             line.textContent = kingNews;
             list.appendChild(line);
           }
+          const tops = isFinal ? [] : nightRank(Object.keys(night)).slice(0, 3);
+          if (tops.length) {
+            const line = document.createElement('div');
+            line.className = 'text-[15px] font-bold text-amber-200';
+            line.textContent = `Best tonight: ${tops.map((id, i) => `${i + 1}. ${short(night[id].handle)}`).join('  ')}`;
+            list.appendChild(line);
+          }
           note.textContent = `${state.finalKo ? `Final KO: ${state.finalKo}. ` : ''}Next round starts soon!`;
           list.appendChild(note);
         }
-        setText('podiumCountdown', `Next round in ${PODIUM_SECONDS}s...`);
+        if (isFinal) { night = Object.create(null); finalists.clear(); } // the next final starts from zero
+        setText('podiumCountdown', `${finalNext ? 'GRAND FINAL' : 'Next round'} in ${PODIUM_SECONDS}s...`);
         setText('timerDisplay', '00:00');
         document.getElementById('podiumOverlay').classList.remove('hidden');
         saveFighters(); // the round is paid: a crash now must not pay it twice
@@ -2428,11 +2512,14 @@
         state.chanceSecondsLeft = 0;
         store.fighters = {};
         clearRoundState();
-        for (const [id, t] of players) upsertToken({ userId: id, handle: t.handle, avatarUrl: t.avatarUrl });
+        const final = finalNext ? pickFinalists([...new Set([...players.keys(), ...early.keys()])]) : [];
+        const line = [...players].sort((a, b) => final.includes(b[0]) - final.includes(a[0])); // finalists never wait in line
+        for (const [id, t] of line) upsertToken({ userId: id, handle: t.handle, avatarUrl: t.avatarUrl });
         for (const [id, e] of early) {
           const t = upsertToken({ userId: id, handle: e.handle, avatarUrl: e.avatarUrl });
-          t.score = 150; t.shield = FAIR.shieldNew; t.r = computeRadius(150);
+          t.score = final.length > 1 ? 100 : 150; t.shield = FAIR.shieldNew; t.r = computeRadius(t.score);
         }
+        if (finalNext) startFinal(final); else finalists.clear();
         state.early.clear();
         thanksLater.splice(0).forEach(sayThanks);
         if (updateTo) setTimeout(applyUpdate, 4000);
@@ -2447,7 +2534,7 @@
           if (!ev) continue;
           const id = String(ev.userId || ev.uniqueId || ev.handle || '');
           if (ev.type === 'gift') { addWish(ev); continue; }
-          if (ev.type === 'chat' && isHost(id) && /^!(next|restart|do|spin|approve|yes|ok|skip|thanks?)\b/i.test(ev.comment || ev.message || '')) {
+          if (ev.type === 'chat' && isHost(id) && /^!(next|final|nofinal|restart|do|spin|approve|yes|ok|skip|thanks?)\b/i.test(ev.comment || ev.message || '')) {
             hostCommand(/^!(\w+)/.exec(ev.comment || ev.message)[1].toLowerCase());
             if (state.phase !== 'ROUND_END') return;
             continue;
@@ -2557,7 +2644,7 @@
 
       function handleKnockout(killer, victim) {
         state.stats.kos += 1;
-        if (killer && !killer.isBot && !killer.isBoss) { record(killer).kos += 1; state.finalKo = killer.handle; }
+        if (killer && !killer.isBot && !killer.isBoss) { if (!giftHit) record(killer).kos += 1; state.finalKo = killer.handle; }
         if (killer && victim.id === state.titanId && !killer.isBot && !killer.isBoss) {
           killer.score += 1000;
           setTitan(killer);
@@ -2797,8 +2884,9 @@
       }
       let shakeBy = '', bladeT = 0;
       // fast blades hurt everyone they touch; a shake hurts everyone but its sender, and never knocks anyone out
+      let giftHit = false; // damage from a gift: no level or Grand Final points for it
       function giftPowers(elapsed, shakeTick) {
-        if (!GIFT_PERKS) return;
+        if (!GIFT_PERKS || finalists.size) return; // in the Grand Final gifts only look nice
         if (shakeTick) for (const t of state.tokens.values()) {
           if (t.isBoss || t.bench !== false || t.id === shakeBy || t.shield > 0 || t.score < 10) continue;
           const hit = guarded(t, Math.min(POWER.shake, Math.floor(t.score * POWER.shakePart)));
@@ -2814,7 +2902,7 @@
           const t = state.tokens.get(id);
           if (!t || t.bench !== false || t.shield > 0) continue;
           const reach = t.r + 24 * weaponScale(t.r);
-          for (const o of [...state.tokens.values()]) if (o !== t && o.bench === false && Math.hypot(o.x - t.x, o.y - t.y) < reach + o.r) hurt(o, POWER.bladeDamage, t);
+          for (const o of [...state.tokens.values()]) if (o !== t && o.bench === false && Math.hypot(o.x - t.x, o.y - t.y) < reach + o.r) { giftHit = true; hurt(o, POWER.bladeDamage, t); giftHit = false; }
         }
       }
       const grows = new Map(); // userId -> seconds left as a giant
@@ -2857,7 +2945,7 @@
         } else if (w.key === 'grow') {
           grows.set(w.userId, GIFT_RULES.grow.seconds); // the time runs only while they are on screen
           if (grows.size > 500) grows.delete(grows.keys().next().value);
-          if (GIFT_PERKS) { // a new gift refills the shield, it never adds up
+          if (GIFT_PERKS && !finalists.size) { // a new gift refills the shield, it never adds up
             guards.set(w.userId, GIFT_RULES.grow.seconds); armor.set(w.userId, POWER.armor);
             if (armor.size > 500) armor.delete(armor.keys().next().value);
           }
@@ -2884,6 +2972,7 @@
         const now = performance.now();
         if (now - restartAt > RESTART_MS) { restartAt = now; announce('Type !restart again to confirm'); return; }
         restartAt = -1e9;
+        if (finalists.size) finalNext = true; // a restarted final is still the final
         state.pauseT = 0;
         nextRound();
         announce('Round restarted! Everyone starts fresh');
@@ -2901,6 +2990,7 @@
           if (state.phase === 'ROUND_END') nextRound();
         } else if (cmd === 'restart') askRestart();
         else if (cmd === 'rush') callRush();
+        else if (cmd === 'final' || cmd === 'nofinal') callFinal(cmd === 'nofinal');
         else if (cmd === 'boss') callBoss();
         else if (cmd === 'pause') state.pauseT = PAUSE_SECONDS;
         else if (cmd === 'resume') state.pauseT = 0;
@@ -2929,7 +3019,7 @@
       }
 
       // Every tap gives a random 1 to 5 HP, all round long, and only to the viewer's own fighter (about 3,300 taps = 10,000 HP).
-      const TAP_HP = [1, 5];
+      const TAP_HP = [2, 10];
       // Second way in: a viewer who isn't playing joins after this many taps (0 = comments only).
       const TAP_JOIN = URL_PARAMS.has('tapjoin') ? Math.max(0, Number(URL_PARAMS.get('tapjoin')) || 0) : 10;
       const joinTaps = new Map(); // userId -> taps so far
@@ -2993,7 +3083,7 @@
 
           if (type === 'gift') { addWish(ev); continue; }
           if (type === 'chat' && isHost(userId)) {
-            const c = /^!(do|spin|approve|yes|ok|skip|thanks?|next|restart|rush|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
+            const c = /^!(do|spin|approve|yes|ok|skip|thanks?|next|restart|rush|final|nofinal|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
             if (c) { hostCommand(c[1].toLowerCase()); continue; }
             // TikTok blocked every approve word on a real LIVE but lets !dash through, so a host's !dash also handles the oldest gift
             if (wishes.length && /^!dash\b/i.test(String(ev.message || ev.comment || '').trim())) hostCommand(wishes[0].key === 'thanks' ? 'thank' : 'do');
@@ -3188,7 +3278,7 @@
           const rec = record(t);
           rec.raids = (rec.raids || 0) + 1;
           if (king) { rec.king = (rec.king || 0) + 1; if (t === slayer) rec.slay = (rec.slay || 0) + 1; }
-          if (killer && killer.id === id) rec.blows = (rec.blows || 0) + 1;
+          if (killer && killer.id === id && !giftHit) rec.blows = (rec.blows || 0) + 1;
           t.score += BOSS.reward + (killer && killer.id === id ? BOSS.finalBlow : 0);
           t.r = computeRadius(t.score, false);
         }
@@ -3241,7 +3331,15 @@
         state.arenaBottomPad = parseFloat(css.getPropertyValue('--arena-bottom-pad')) || 250;
         state.arenaSidePad = Number.isFinite(side) ? side : 10;
       }
-      function arenaBottom() { return state.height - CHAT_SPACE; }
+      // the map grows lower behind the chat as the room fills: from 30 players, full size at 60. &chat= fixes the size, &grow=0 turns it off.
+      const GROW = { from: 30, full: 60, extra: URL_PARAMS.has('chat') || URL_PARAMS.get('grow') === '0' ? 0 : 80, speed: 8 };
+      let grown = 0; // extra height right now, in pixels
+      function growMap(dt) {
+        const n = Math.min(playerCount(), MAX_ON_SCREEN);
+        const goal = GROW.extra * Math.min(1, Math.max(0, (n - GROW.from) / (GROW.full - GROW.from)));
+        grown += Math.max(-GROW.speed * dt, Math.min(GROW.speed * dt, goal - grown)); // slowly, so nobody jumps
+      }
+      function arenaBottom() { return state.height - CHAT_SPACE + grown; }
       function randomY() { return 60 + Math.random() * Math.max(40, state.worldH - 140); }
       function targetZoom() {
         const n = Math.min(state.tokens.size, MAX_ON_SCREEN);
@@ -3280,6 +3378,7 @@
         return true;
       }
       function updateCamera(dt) {
+        growMap(dt);
         if (updatePacked(dt)) return;
         const shown = Math.min(state.tokens.size, MAX_ON_SCREEN);
         const k = 1 - Math.min(1, Math.max(0, shown - 8) / 10) * 0.3 - Math.min(1, Math.max(0, shown - 18) / 22) * 0.14;
@@ -3384,7 +3483,8 @@
               if (over < up) { t.x -= over; t.vx = -Math.abs(t.vx) * 0.85; } else { t.y += up; t.vy = Math.abs(t.vy) * 0.85; }
             }
           }
-          if (t.y + r + below > maxY) { t.y = maxY - r - below; t.vy = -Math.abs(t.vy) * 0.85; }
+          const low = t.isBoss ? maxY - grown / state.zoom : maxY; // bosses stay above the chat, so their HP bar is readable
+          if (t.y + r + below > low) { t.y = low - r - below; t.vy = -Math.abs(t.vy) * 0.85; }
         };
 
         for (const t of list) {
@@ -3942,7 +4042,7 @@
           drawBody(t, 2);
           if (!t.isBoss) ring(t.x, t.y, t.r, t.id === state.crownLeaderId ? '#f5c84c' : t.streak >= 3 ? '#f43f5e' : levelOf(careers[t.id]) >= 5 ? levelColor(levelOf(careers[t.id])) : 'rgba(255,255,255,0.55)', 3, 1);
           if (t.isBoss) raidArc(t);
-          if (t.id === state.titanId) blitText(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont);
+          if (t.id === state.titanId) blitText(textSprite('👑 BOUNTY', Math.round(nameFont * 1.1), '#fde68a'), t.x, t.y - t.r - nameFont - (finalists.has(t.id) ? t.r * 0.55 : 0));
         };
         // Names in a small game. Each label sits below its fighter, or above when that is free; if both are taken
         // only the HP shows, inside the bubble. Big fighters choose first, and a label stays put for a moment, so nothing flickers.
@@ -3957,7 +4057,7 @@
             const hp = textSprite(t.isBoss ? raidText(t) : fmtNum(t.score), nameFont, t.score <= 30 ? '#fda4af' : '#fde68a');
             const w = Math.max(label.w, hp.w) + (t.isBoss ? 14 : 0);
             t.labelHalf = w / 2;
-            const box = (spot) => ({ x: t.x - w / 2, y: spot === 'up' ? t.y - r - 4 - h : t.y + r + 4, w, h });
+            const box = (spot) => ({ x: t.x - w / 2, y: spot === 'up' ? t.y - r - 4 - h - (finalists.has(t.id) ? r * 0.55 : 0) : t.y + r + 4, w, h });
             const clear = (spot) => {
               const b = box(spot);
               if (spot === 'up' && (b.y < 0 || t.id === state.titanId)) return false;
@@ -3981,6 +4081,7 @@
         const giants = [];
         for (const t of tokens) if (t.isBoss) continue; else if (grows.has(t.id)) giants.push(t); else drawFighter(t);
         for (const t of giants) { const r = t.r; t.r = r * giantScale(t); drawFighter(t); t.r = r; }
+        if (finalists.size) tokens.forEach(drawCrown);
         tokens.forEach(drawLevelBadge); // under the labels, so HP is always readable
         // bosses go in front of every fighter and weapon; in a crowd also in front of the fighters' numbers
         const bosses = tokens.filter((t) => t.isBoss);
@@ -4022,6 +4123,7 @@
 
       function syncHUD() {
         setText('participantCount', String(playerCount()));
+        setText('roundWord', finalists.size ? '👑 Final' : 'Round');
         setText('timerDisplay', fmtClock(ENDLESS ? state.uptime : state.timeLeft));
         setText('statRounds', String(state.stats.rounds));
         setText('statEvents', String(state.stats.totalEvents));
@@ -4032,7 +4134,7 @@
         if (banner && banner.classList.contains('hidden') === on) banner.classList.toggle('hidden', !on);
         if (on) setText('chanceCountdown', `${Math.ceil(state.chanceSecondsLeft)}s`);
 
-        const top = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss)
+        const top = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss && (!finalists.size || finalists.has(t.id))) // in the final: the race for the title
           .sort((a, b) => b.score - a.score || state.topIds.has(b.id) - state.topIds.has(a.id)).slice(0, 3);
         state.crownLeaderId = top[0] ? top[0].id : null;
         // move highlights at most every 2s, so they don't hop between fighters
@@ -4226,13 +4328,15 @@
           const wait = BOSS.notBeforeSec - (state.roundDuration - state.timeLeft);
           showToast(state.phase !== 'PLAY' ? 'No raid on the winners screen' : wait > 0 ? `Raid queued: starts ${Math.ceil(wait / 60)} min into the round` : 'Raid queued');
         });
-        add('!pause', host('pause')); add('!resume', host('resume')); add('!next', host('next')); add('!restart', host('restart')); add('!rush', host('rush'));
+        add('!pause', host('pause')); add('!resume', host('resume')); add('!next', host('next')); add('!restart', host('restart')); add('!rush', host('rush')); add('!final', host('final')); add('!nofinal', host('nofinal'));
         group('Test shortcuts', 'Only here, not in the live game', 'tools');
         add('Boss raid now', () => { spawnBoss(); const b = state.tokens.get('shadow_boss'), sc = raidScale(); if (b) showToast(`${sc.players} fighters, average ${fmtNum(sc.avgHp)} HP: boss ${fmtNum(b.raidMax)} HP`); });
         add('Boss wave now', () => { if (bossCount()) showToast('A raid is already on'); else spawnBoss(true); });
         add('Jump to 7:00 (boss wave)', () => { state.timeLeft = WAVE.at + 1; waveDone = false; });
         if (SANDBOX) add('Rose at once', gift('Rose', 1));
         add('Jump to 2:40 (Kingdom King)', () => { state.timeLeft = KING.at + BOSS.warnSec + 5; waveDone = true; });
+        add('Give sample points', () => { fighters().forEach((t, i) => { night[t.id] = { pts: 500 - i * 7, kos: 5, handle: t.handle }; }); showToast('Press !final, then Jump to round end'); });
+        add('Jump to round end', () => { state.timeLeft = Math.min(state.timeLeft, 1); });
         add('Show all weapons', () => { const list = fighters(); WEAPONS.forEach((w, i) => { if (list[i]) list[i].score = w[0] + 100; }); });
         add('Give sample levels', () => { [1650, 6000, 16000, 26000, 230, 2100].forEach((xp, i) => { const t = fighters()[i]; if (t) careers[t.id] = { xp, rounds: 30, wins: [3, 12, 0, 5, 0, 0][i], streak: [3, 0, 0, 0, 0, 0][i], kos: 210, raids: 9, blows: i === 3 ? 6 : 0, at: Date.now() }; }); });
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });
@@ -4457,7 +4561,7 @@
         if (state.phase === 'ROUND_END') {
           holdEvents();
           const left = (state.endAt - performance.now()) / 1000;
-          setText('podiumCountdown', `Next round in ${Math.max(1, Math.ceil(left))}s...`);
+          setText('podiumCountdown', `${finalNext ? 'GRAND FINAL' : 'Next round'} in ${Math.max(1, Math.ceil(left))}s...`);
           if (left <= 0) nextRound(); // always by itself; the host can only start it sooner
           requestAnimationFrame(tick);
           return; // arena stays frozen behind the podium
@@ -4520,6 +4624,7 @@
         runAutoWish(elapsed);
         updateRush(elapsed);
         manageBoss(elapsed);
+        manageFinal();
         pickFighters(now);
         stepPhysics(dt);
         renderArena();

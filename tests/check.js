@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const mark = '      let audioCtx = null;';
 if (html.split(mark).length !== 2) throw new Error('hook line not found in ' + file);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
-fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), careers: () => careers, level: (id) => levelOf(careers[id]), title: (id) => titleOf(careers[id]), effects: (id) => ({ spin: spins.has(id), shake: state.quakeT > 0, grow: grows.has(id) }), view: () => ({ ...view }), perks: () => ({ guard: guards.size, spin: spins.size, armor: (id) => armor.get(id) || 0 }) };\n${mark}`));
+fs.writeFileSync(path.join(dir, file), html.replace(mark, `      window.__g = { s: state, enq: (e) => enqueueEvent(e), boss: (w) => spawnBoss(w), scale: () => raidScale(), wishes: () => wishes, save: () => saveFighters(), careers: () => careers, level: (id) => levelOf(careers[id]), title: (id) => titleOf(careers[id]), effects: (id) => ({ spin: spins.has(id), shake: state.quakeT > 0, grow: grows.has(id) }), view: () => ({ ...view }), perks: () => ({ guard: guards.size, spin: spins.size, armor: (id) => armor.get(id) || 0 }), top: () => arenaTop(), night: () => night, final: () => ({ next: finalNext, ids: [...finalists] }), gone: (id) => lastSeen.set(id, -1e12) };\n${mark}`));
 
 const clock = () => {
   let T = 1000, q = [];
@@ -74,19 +74,19 @@ const SMALL = [2700, 725, 275, 122];
         const top = [...__g.s.tokens.values()].sort((a, b) => b.score - a.score)[0], b = top.score; press('Leader taps x15'); const got = top.score - b;
         press('Rose'); const waiting = __g.wishes().length; press('!do');
         const names = all().map((x) => x.textContent); all().forEach((x) => { x.click(); pump(0.2); });
-        return [bots === 0 && start === 100 && got >= 15 && got <= 75 && waiting === 1 && !names.some((x) => /Chance|Burst|Clash/.test(x)), `${names.length} buttons, joins with ${start} HP, 15 taps = ${got} HP`]; }); })]
+        return [bots === 0 && start === 100 && got >= 30 && got <= 150 && waiting === 1 && !names.some((x) => /Chance|Burst|Clash/.test(x)), `${names.length} buttons, joins with ${start} HP, 15 taps = ${got} HP`]; }); })]
       : [check('live page has no fake viewers or gifts', async (p) => { await p.goto(`file://${dir}/${file}`); return p.evaluate(() => { pump(1); const t = [...document.querySelectorAll('button')].map((b) => b.textContent).join(); return [!/comment|taps x|Rose|Burst|Chance/.test(t), 'buttons checked']; }); })]),
     tapGain(6, SMALL, 0), tapGain(6, SMALL, 4), tapGain(43, BIG, 0), tapGain(43, BIG, 1),
     check('gifts and follows give nothing', (p) => p.evaluate(() => {
       say('a', 'hi'); pump(1); const b = hp('a'); gift('a', 'Rose', 1); gift('a', 'Lion', 30000); __g.enq({ event: 'follow', data: { uniqueId: 'z' } }); __g.enq({ event: 'member', data: { uniqueId: 'y' } }); pump(1);
       const s = __g.s; return [hp('a') === b && !s.tokens.has('z') && !s.tokens.has('y') && __g.wishes().length === 2, `HP ${b} -> ${hp('a')}, ${__g.wishes().length} gifts waiting for the host`]; })),
     check('no gift or coin prompts on screen', (p) => p.evaluate(() => { fill(8); const t = document.body.innerText; return [!/coin|send |gift/i.test(t), 'text checked']; })),
-    check('each tap gives 1 to 5 HP', (p) => p.evaluate(() => {
+    check('each tap gives 2 to 10 HP', (p) => p.evaluate(() => {
       say('a', 'hi'); pump(1); const seen = new Set();
       for (let i = 0; i < 200; i++) { const b = hp('a'); tap('a', 1); pump(0.05); seen.add(hp('a') - b); }
       const b = hp('a'); tap('a', 3000); pump(0.1); const big = hp('a') - b;
       const c = hp('a'); for (let i = 0; i < 20; i++) { tap('a', 50000); pump(0.05); } const huge = hp('a') - c; // no cap on taps or HP
-      return [[...seen].sort().join() === '1,2,3,4,5' && big > 8500 && big < 9500 && huge > 2.99e6 && huge < 3.01e6, `one tap: ${[...seen].sort().join()}; 3,000 taps: ${big} HP; 1,000,000 taps: ${huge} HP`]; })),
+      return [[...seen].sort((x, y) => x - y).join() === '2,3,4,5,6,7,8,9,10' && big > 17400 && big < 18600 && huge > 5.98e6 && huge < 6.02e6, `one tap: ${[...seen].sort().join()}; 3,000 taps: ${big} HP; 1,000,000 taps: ${huge} HP`]; })),
     check('each gift has its own sound', async (p) => {
       await p.addInitScript(() => { // a stand-in audio card that writes down every note
         window.notes = [];
@@ -140,7 +140,7 @@ const SMALL = [2700, 725, 275, 122];
     check('taps and hits grow every 5 minutes', (p) => p.evaluate(() => {
       say('solo', 'hi'); pump(1); const s = __g.s, out = [];
       for (const left of [800, 500, 200]) { s.timeLeft = left; pump(0.1); const a = hp('solo'); tap('solo', 20000); pump(0.2); out.push((hp('solo') - a) / 20000); [...s.tokens.values()].filter((t) => t.isBoss).forEach((t) => s.tokens.delete(t.id)); }
-      return [Math.abs(out[0] - 3) < 0.1 && Math.abs(out[1] - 3.75) < 0.1 && Math.abs(out[2] - 4.5) < 0.1, `average HP per tap: ${out.map((v) => v.toFixed(2)).join(', ')}`]; })),
+      return [Math.abs(out[0] - 6) < 0.15 && Math.abs(out[1] - 7.5) < 0.15 && Math.abs(out[2] - 9) < 0.15, `average HP per tap: ${out.map((v) => v.toFixed(2)).join(', ')}`]; })),
     check('a beaten boss shows the hero and the real reward', (p) => p.evaluate(() => {
       fill(8); const s = __g.s; __g.boss(); const b = s.tokens.get('shadow_boss'); b.score = 1; let i = 0; while (s.tokens.has('shadow_boss') && i++ < 900) pump(1 / 60);
       const feed = JSON.stringify(s.koFeed), text = document.body.textContent; pump(2);
@@ -237,6 +237,29 @@ const SMALL = [2700, 725, 275, 122];
       const won = how === 'beaten';
       return [r.quiet === 0 && r.early === 0 && r.king === 'KINGDOM KING' && r.at >= 147 && r.at <= 151 && r.again === 0 && r.next > 0 && (won ? r.slays === 1 && r.helped > 0 && /King Slayer/.test(r.podium) && r.saved === '0' : r.slays === 0 && r.helped === 0 && r.goneAt >= 30 && /escaped/.test(r.podium) && r.saved === '1'), JSON.stringify(r)];
     })),
+    ...[[24, 790], [45, 830], [60, 870]].map(([n, want]) => check(`the map grows with the room (${n} players)`, (p) => p.evaluate(([n, want]) => {
+      fill(n); const s = __g.s, bottom = () => Math.round((s.worldH * s.zoom) + __g.top()); pump(15); const full = bottom(); __g.boss(); const b = s.tokens.get('shadow_boss'); let lowBoss = 0, low = 0;
+      for (let i = 0; i < 12; i++) { b.score = b.raidMax; b.y = 5000; s.tokens.get('u7').y = 5000; pump(1 / 60); lowBoss = Math.max(lowBoss, __g.top() + (b.y + b.r) * s.zoom); const t = s.tokens.get('u7'); low = Math.max(low, __g.top() + (t.y + t.r) * s.zoom); pump(0.5); }
+      return [Math.abs(full - want) <= 3 && lowBoss <= 791 && low <= full + 1, `bottom edge ${full} (want ${want}), lowest boss ${Math.round(lowBoss)}, lowest fighter ${Math.round(low)}`]; }, [n, want]))),
+    ...[[8, 5], [42, 10], [110, 10]].map(([n, places]) => check(`Grand Final: ${places} finalists, one champion (${n} players)`, async (p) => {
+      const r = await p.evaluate(([n, places]) => {
+        const s = __g.s, out = {}, F = () => __g.final(), end = () => { for (let i = 0; i < n; i++) say('u' + i, 'hey'); pump(4); s.timeLeft = 0.2; pump(1); };
+        fill(n); for (let i = 0; i < n; i++) __g.night()['u' + i] = { pts: 90000 - i * 500, kos: 1, handle: 'u' + i };
+        say('u3', '!final'); pump(0.3); out.viewer = F().next; if (n === 42) end(); say('me', '!final'); pump(0.3); out.next = F().next; if (n !== 42) end();
+        out.count = document.getElementById('podiumCountdown').textContent; pump(20); out.ids = F().ids.length; out.best = F().ids.every((id) => Number(id.slice(1)) < places); out.word = document.getElementById('roundWord').textContent;
+        out.onMap = F().ids.every((id) => s.tokens.get(id).bench !== true); out.start = s.timeLeft > 860;
+        __g.careers(); gift('u1', 'Rose', 1); say('me', '!restart'); pump(0.3); say('me', '!restart'); pump(1); out.restart = F().ids.length;
+        for (let i = 0; i < n; i++) say('u' + i, 'hey'); pump(4);
+        const out1 = 'u' + (places + 1), t = s.tokens.get(out1) || [...s.tokens.values()].find((x) => !F().ids.includes(x.id)); pump(7); s.timeLeft = 0.2; t.score = 90000; s.tokens.get('u2').score = 7000; pump(1);
+        out.champ = document.querySelector('#podiumList .glass-pill').textContent; out.nights = Object.entries(__g.careers()).filter(([, c]) => c.nights).map((e) => e[0]).join(); out.after = [F().ids.length, Object.keys(__g.night()).length]; pump(20); out.normal = F().ids.length === 0 && !F().next; return out; }, [n, places]);
+      return [!r.viewer && r.next && /GRAND FINAL/.test(r.count) && r.ids === places && r.best && /Final/.test(r.word) && r.onMap && r.start && r.restart === places && /CHAMPION OF THE NIGHT.*u2/.test(r.champ) && r.nights === 'u2' && r.after.join() === '0,0' && r.normal, JSON.stringify(r)];
+    })),
+    check('Grand Final: points, a finalist who leaves, and a refresh', async (p) => {
+      const a = await p.evaluate(() => { const s = __g.s, F = () => __g.final(), out = {}; fill(8); s.round.get('u4').kos = 4; s.round.get('u5').kos = 2; s.timeLeft = 0.2; pump(1); out.pts = ['u4', 'u5'].map((i) => __g.night()[i].pts); out.line = /Best tonight/.test(document.getElementById('podiumList').textContent); pump(20);
+        for (let i = 0; i < 7; i++) __g.night()['u' + i] = { pts: 90000 - i * 500, kos: 1, handle: 'u' + i }; say('me', '!final'); pump(0.5); s.timeLeft = 0.2; pump(20); out.ids = F().ids.join(); __g.gone('u1'); pump(1); out.swapped = F().ids.join(); __g.save(); return out; });
+      await p.reload(); const b = await p.evaluate(() => { pump(1); return { ids: __g.final().ids.join(), night: Object.keys(__g.night()).length, word: document.getElementById('roundWord').textContent }; });
+      return [a.pts[0] >= 8 && a.pts[1] >= 4 && a.line && a.ids === 'u0,u1,u2,u3,u4' && a.swapped === 'u0,u2,u3,u4,u5' && b.ids === a.swapped && b.night >= 7 && /Final/.test(b.word), JSON.stringify({ a, b })];
+    }),
     check('HP rush: 10 s on screen, taps x3, then normal', (p) => p.evaluate(() => {
       const s = __g.s, text = () => { const e = document.getElementById('hostBanner'); return e.classList.contains('hidden') ? '' : e.textContent; };
       say('a', 'hi'); pump(9);
@@ -246,8 +269,8 @@ const SMALL = [2700, 725, 275, 122];
       say('x', '!rush'); pump(0.2); const viewer = text(); say('me', '!rush'); pump(0.2); const resting = text(); s.timeLeft = 200; pump(60); say('me', '!rush'); pump(0.2); const host = text();
       say('me', '!restart'); pump(0.2); say('me', '!restart'); pump(0.2); const reset = text();
       s.timeLeft = 31; pump(3); say('me', '!rush'); pump(7); const last = per() / 1.5; // the last 30 s already pay double
-      const near = (v, w) => Math.abs(v - w) < 0.25;
-      return [near(before, 3) && near(early, 3) && /^HP RUSH in \d/.test(warn) && /^HP RUSH x3/.test(on) && near(rush, 9) && late[0] === '' && near(late[1], 9) && near(after, 3) && starts === '0111' && !viewer && !resting && /^HP RUSH in/.test(host) && !reset && near(last, 9),
+      const near = (v, w) => Math.abs(v - w) < w * 0.05; // 2,000 random taps vary by about 1%
+      return [near(before, 6) && near(early, 6) && /^HP RUSH in \d/.test(warn) && /^HP RUSH x3/.test(on) && near(rush, 18) && late[0] === '' && near(late[1], 18) && near(after, 6) && starts === '0111' && !viewer && !resting && /^HP RUSH in/.test(host) && !reset && near(last, 18),
         JSON.stringify({ before, warn, early, on, rush, late, after, starts, resting, host, reset, last })]; })),
     check('no tap is lost: joining, just joined, waiting line, burst, chat break', (p) => p.evaluate(() => {
       const s = __g.s, out = {}, per = (got, n) => +(got / n).toFixed(1);
@@ -260,7 +283,7 @@ const SMALL = [2700, 725, 275, 122];
       for (let k = 0; k < 5; k++) all.forEach((t) => tap(t.id, 200)); pump(0.5);
       const gains = all.map((t) => (hp(t.id) - had.get(t.id)) / 1000); out.burst = [Math.min(...gains).toFixed(1), Math.max(...gains).toFixed(1)].map(Number);
       say('me', '!pause'); pump(0.2); b = hp('j'); tap('j', 1000); pump(0.2); out.chatBreak = per(hp('j') - b, 1000);
-      return [[out.joining, out.justJoined, out.waiting, ...out.burst, out.chatBreak].every((v) => v > 2.6 && v < 3.4), 'HP per tap (3 expected): ' + JSON.stringify(out)]; })),
+      return [[out.joining, out.justJoined, out.waiting, ...out.burst, out.chatBreak].every((v) => v > 5.2 && v < 6.8), 'HP per tap (6 expected): ' + JSON.stringify(out)]; })),
     check('!restart: hosts only, asks first, keeps levels and gifts', async (p) => {
       await p.evaluate(() => { fill(8, [9000, 4000]); __g.careers().u0 = { xp: 2500, rounds: 9, wins: 3, streak: 2, kos: 5, raids: 1, blows: 0, at: 1 }; gift('u1', 'Rose', 1); gift('u2', 'Lion', 30000); __g.s.timeLeft = 400; __g.boss(true); pump(1); }); await p.waitForTimeout(17000); // let the join banners finish
       const look = () => p.evaluate(() => { const t = document.getElementById('welcome'); return { left: Math.round(__g.s.timeLeft), top: Math.max(...[...__g.s.tokens.values()].map((t) => t.score)), boss: [...__g.s.tokens.values()].filter((t) => t.isBoss).length, n: __g.s.tokens.size, gifts: __g.wishes().length, career: JSON.stringify(__g.careers().u0), text: t.classList.contains('hidden') ? '' : t.textContent }; });
