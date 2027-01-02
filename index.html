@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v4.4';
+      const VERSION = 'v4.5.1';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -1654,8 +1654,8 @@
       const SAFE_MODE = !SANDBOX, BOSS_EVERY = 240;
       // A gift that makes its sender stronger is for the sandbox only. In SAFE_MODE a Rose is a look the host approves:
       // fast blades, no shield and no extra damage.
-      // Gift powers: off in the live game unless its link has &power=1, because gifts that change a fight can look like selling power.
-      const GIFT_PERKS = SANDBOX || URL_PARAMS.get('power') === '1' || (IS_TEST && !IS_LIVE_MODE && URL_PARAMS.get('power') !== '0');
+      // Gift powers: tester only, with &power=1. Gifts that change a fight can look like selling power.
+      const GIFT_PERKS = IS_TEST && (SANDBOX || URL_PARAMS.get('power') === '1'); // never in the live game, whatever the link says: TikTok sent a second notice on 2027-01-02
       // A fighter loses about 10 HP a second in normal fights (measured: 5 to 15), so the powers are set from that number.
       const POWER = { bladeDamage: 10, bladeEvery: 0.5,  // 20 HP a second to everyone the fast blades touch
         shake: 100, shakePart: 0.1,                      // 100 HP a second to everyone else, but never more than 10% of their HP
@@ -1833,10 +1833,10 @@
         setTimeout(() => playTone(660, 1320, 0.28, 'triangle', 0.2), 140);
       }
 
-      // ---- gift sounds. Each gift has its own short tune when it arrives, and a wish has a second sound when the host
-      // approves it. All are about the same length and volume: an expensive gift must not sound like a bigger reward.
-      // A note is [start seconds, from Hz, to Hz, length, wave, volume]. ?giftsfx=0 turns the arrival tunes off.
-      const GIFT_TUNES_ON = URL_PARAMS.get('giftsfx') !== '0';
+      // ---- gift sounds. Live, a gift makes no sound when it arrives; its sound plays with the effect, on the host's command.
+      // All are about the same length and volume: an expensive gift must not sound like a bigger reward.
+      // A note is [start seconds, from Hz, to Hz, length, wave, volume]. In the tester ?giftsfx=1 also plays a tune on arrival.
+      const GIFT_TUNES_ON = IS_TEST && URL_PARAMS.get('giftsfx') === '1'; // a sound the moment a gift arrives: tester only. Live, a gift is silent until the host's command
       const GIFT_TUNES = {
         spin:  [[0, 784, 790, 0.14, 'triangle', 0.5], [0.1, 1047, 1055, 0.14, 'triangle', 0.5], [0.2, 1568, 1580, 0.3, 'sine', 0.5]],
         shake: [[0, 196, 190, 0.16, 'triangle', 0.6], [0.14, 196, 190, 0.16, 'triangle', 0.6], [0.28, 392, 380, 0.26, 'triangle', 0.5]],
@@ -2171,9 +2171,10 @@
         if (type !== 'join' && t.bench && !t.boosted) { t.boosted = true; t.queuedAt -= 60000; }
       }
 
-      // ?auto=1: wishes run by themselves, one at a time, a few seconds after they arrive (looks only). Off unless the host adds it.
+      // ?auto=1: wishes run by themselves, one at a time, a few seconds after they arrive (looks only). Tester only.
       // Gifts that are no wish still wait for the host's thank-you.
-      const AUTO_WISHES = URL_PARAMS.get('auto') === '1', AUTO_WISH_SECONDS = 5;
+      const AUTO_WISHES = IS_TEST && URL_PARAMS.get('auto') === '1', // never in the live game: the host starts every effect
+        AUTO_WISH_SECONDS = 5;
       let autoWishT = AUTO_WISH_SECONDS;
       function runAutoWish(elapsed) {
         if (!AUTO_WISHES) return;
@@ -2651,6 +2652,7 @@
       }
 
       function handleKnockout(killer, victim) {
+        if (victim.isBoss && state.tokens.get(victim.id) !== victim) return; // a boss is beaten only once
         state.stats.kos += 1;
         if (killer && !killer.isBot && !killer.isBoss) { if (!giftHit) record(killer).kos += 1; state.finalKo = killer.handle; }
         if (killer && victim.id === state.titanId && !killer.isBot && !killer.isBoss) {
@@ -2966,7 +2968,7 @@
       function sayThanks(w) {
         if (state.phase === 'ROUND_END') { thanksLater.push(w); return; } // the winners screen would hide it
         announce(`Thank you, ${w.who}!`);
-        playTune(EFFECT_TUNES.thanks);
+        playTune(tuneFor('thanks', w.gift)); // every gift keeps its own tune
         const t = state.tokens.get(w.userId);
         if (t && !t.bench) { t.findPulse = 3; addShockwave(t.x, t.y, t.r + 90, '#fb7185'); }
       }
@@ -3265,6 +3267,7 @@
       const dealt = (boss, id, hit) => { if (boss.dealt) boss.dealt.set(id, (boss.dealt.get(id) || 0) + hit); }; // who did how much
       // players always damage the boss; the boss can hurt but never KO, and never gains HP
       function bossClash(boss, player, dmg) {
+        if (state.tokens.get(boss.id) !== boss) return; // already beaten in this same moment: no second reward
         if (!player.isBot) boss.hitters.add(player.id);
         const hit = Math.round(dmg * 2 * raidPower(player));
         boss.score = Math.max(0, boss.score - hit);
@@ -4327,7 +4330,7 @@
         group('Taps', `${TAP_HP[0]} to ${TAP_HP[1]} HP each, no limit, more after 5 and 10 min, double in the last ${SHOWDOWN_SECONDS}s, x${RUSH.times} in an HP rush`, 'taps');
         add('Leader taps x15', () => tap(leader(), 15)); add('Smallest taps x15', () => tap(fighters().sort((a, b) => a.score - b.score)[0], 15));
         add('Everyone taps x15', () => fighters().forEach((t) => tap(t, 15))); add('Leader taps x1000', () => tap(leader(), 1000));
-        group('Gifts', 'Plays a tune, then waits for the host. Never gives HP', 'gifts');
+        group('Gifts', 'Silent until the host command, then effect and sound. Never gives HP, damage or a shield', 'gifts');
         add(`Rose: ${GIFT_RULES.spin.label}`, gift('Rose', 1)); add(`Finger Heart: ${GIFT_RULES.shake.label}`, gift('Finger Heart', 5));
         add(`Third wish: ${GIFT_RULES.grow.label}`, gift('Third gift', GIFT_RULES.grow.coins));
         ['Doughnut', 'Perfume', 'Little Crown', 'Boxing Gloves'].forEach((g) => add(`${g}: thanks`, gift(g, 30)));

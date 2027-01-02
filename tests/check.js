@@ -266,6 +266,12 @@ const SMALL = [2700, 725, 275, 122];
       gift('u1', 'Rose', 1); pump(0.1); say('u2', 'dash'); pump(0.1); const viewer = __g.wishes().length; say('me', 'dash'); pump(0.2); const host = __g.wishes().length;
       const hint = [document.getElementById('hintRow').textContent, document.getElementById('packedHint').textContent].join();
       return [!bad.length && viewer === 1 && host === 0 && !/!/.test(hint), `wrong: ${bad.join('; ') || 'none'}; gifts waiting after a viewer's dash ${viewer}, after the host's ${host}`]; })),
+    check('a boss is beaten once, even when many fighters hit it at the same moment', (p) => p.evaluate(() => {
+      fill(8); const s = __g.s, F = () => [...s.tokens.values()].filter((t) => !t.isBoss), worst = { raids: 0, paid: 0 };
+      for (let k = 0; k < 12; k++) { s.timeLeft = 700; __g.boss(); const b = s.tokens.get('shadow_boss'); pump(0.5); b.hitters.clear(); F().forEach((t) => { t.shield = 0; t.score = 1000; b.hitters.add(t.id); }); s.round.clear(); let i = 0;
+        b.score = 1; while (s.tokens.has('shadow_boss') && i++ < 300) { F().forEach((t, j) => { const a = j * Math.PI / 4; t.x = b.x + Math.cos(a) * (b.r + t.r - 6); t.y = b.y + Math.sin(a) * (b.r + t.r - 6); t.vx = b.x - t.x; t.vy = b.y - t.y; }); pump(1 / 60); }
+        for (const r of s.round.values()) worst.raids = Math.max(worst.raids, r.raids || 0); pump(2); }
+      return [worst.raids === 1, `most rewards one fighter got for one boss: ${worst.raids}`]; })),
     check('HP rush: 10 s on screen, taps x3, then normal', (p) => p.evaluate(() => {
       const s = __g.s, text = () => { const e = document.getElementById('hostBanner'); return e.classList.contains('hidden') ? '' : e.textContent; };
       say('a', 'hi'); pump(9);

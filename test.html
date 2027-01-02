@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v4.5';
+      const VERSION = 'v4.5.1';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -2652,6 +2652,7 @@
       }
 
       function handleKnockout(killer, victim) {
+        if (victim.isBoss && state.tokens.get(victim.id) !== victim) return; // a boss is beaten only once
         state.stats.kos += 1;
         if (killer && !killer.isBot && !killer.isBoss) { if (!giftHit) record(killer).kos += 1; state.finalKo = killer.handle; }
         if (killer && victim.id === state.titanId && !killer.isBot && !killer.isBoss) {
@@ -3266,6 +3267,7 @@
       const dealt = (boss, id, hit) => { if (boss.dealt) boss.dealt.set(id, (boss.dealt.get(id) || 0) + hit); }; // who did how much
       // players always damage the boss; the boss can hurt but never KO, and never gains HP
       function bossClash(boss, player, dmg) {
+        if (state.tokens.get(boss.id) !== boss) return; // already beaten in this same moment: no second reward
         if (!player.isBot) boss.hitters.add(player.id);
         const hit = Math.round(dmg * 2 * raidPower(player));
         boss.score = Math.max(0, boss.score - hit);
