@@ -60,6 +60,13 @@ const SMALL = [2700, 725, 275, 122];
     return [on ? spin[1] >= 180 && spin[1] <= 220 && spin[0] === 0 && shake[0] === 0 && shake[4] === 300 && shake[1] === 271 && shake[2] >= 130 && shake[2] <= 150 && T(5).score > 0 && armor === 300 && left === 0 && covered === 0 && gone
       : none(spin) && none(shake) && armor === 0 && covered === 0 && gone, JSON.stringify({ hp: HP, lostToBlades: spin, lostToShake: shake, shield: [armor, left], covered, gone })];
   }, on);
+  const soundCard = () => { // a stand-in audio card that writes down every note
+        window.notes = [];
+        const param = (on) => ({ setValueAtTime: (v) => on && on(v), exponentialRampToValueAtTime() {} });
+        window.AudioContext = class { constructor() { this.state = 'running'; this.destination = {}; } get currentTime() { return performance.now() / 1000; } resume() { return Promise.resolve(); }
+          createOscillator() { const o = { connect() {}, disconnect() {}, stop() {}, start: (t) => notes.push([Math.round(o.f), t]) }; o.frequency = param((v) => { o.f = v; }); return o; }
+          createGain() { return { gain: param(), connect() {}, disconnect() {} }; } };
+      };
   const tapGain = (players, hps, who) => check(`taps raise HP (${players} players, #${who + 1})`, async (p) => {
     const net = await avg(p, 4, ([n, h, id]) => { fill(n, h); const a = hp(id); for (let i = 0; i < 20; i++) { tap(id, 15); pump(2); } return hp(id) - a; }, [players, hps, 'u' + who]);
     return [net >= 400, `300 taps in 40s = ${net} HP (want 400 or more)`];
@@ -87,22 +94,13 @@ const SMALL = [2700, 725, 275, 122];
       const b = hp('a'); tap('a', 3000); pump(0.1); const big = hp('a') - b;
       const c = hp('a'); for (let i = 0; i < 20; i++) { tap('a', 50000); pump(0.05); } const huge = hp('a') - c; // no cap on taps or HP
       return [[...seen].sort((x, y) => x - y).join() === '2,3,4,5,6,7,8,9,10' && big > 17400 && big < 18600 && huge > 5.98e6 && huge < 6.02e6, `one tap: ${[...seen].sort().join()}; 3,000 taps: ${big} HP; 1,000,000 taps: ${huge} HP`]; })),
-    check('each gift has its own sound', async (p) => {
-      await p.addInitScript(() => { // a stand-in audio card that writes down every note
-        window.notes = [];
-        const param = (on) => ({ setValueAtTime: (v) => on && on(v), exponentialRampToValueAtTime() {} });
-        window.AudioContext = class { constructor() { this.state = 'running'; this.destination = {}; } get currentTime() { return performance.now() / 1000; } resume() { return Promise.resolve(); }
-          createOscillator() { const o = { connect() {}, disconnect() {}, stop() {}, start: (t) => notes.push([Math.round(o.f), t]) }; o.frequency = param((v) => { o.f = v; }); return o; }
-          createGain() { return { gain: param(), connect() {}, disconnect() {} }; } };
-      });
-      await p.reload();
+    check('gifts are silent until the host command, then each has its own sound', async (p) => { // the live game must ignore these old link options
+      if (file === 'index.html') await p.goto(p.url() + '&giftsfx=1&auto=1&power=1');
+      await p.addInitScript(soundCard); await p.reload();
       return p.evaluate(() => {
-        pump(1); const heard = (run) => { pump(6); notes.length = 0; run(); pump(0.1); return notes.map((n) => n[0]).join('-'); };
-        const names = ['Rose', 'Finger Heart', 'Doughnut', 'Perfume', 'Little Crown', 'Boxing Gloves'], tunes = names.map((g) => heard(() => gift('x', g, 7)));
-        const again = heard(() => gift('y', 'Doughnut', 7)) === tunes[2];
-        const waiting = __g.wishes().length, effect = heard(() => say('me', '!do'));
-        pump(6); notes.length = 0; for (let i = 0; i < 60; i++) gift('z', 'Rose', 1); pump(0.5); const flood = notes.length / 3;
-        return [new Set(tunes).size === 6 && !tunes.includes('') && again && waiting === 7 && !!effect && flood >= 3 && flood <= 12, `${new Set(tunes).size} of 6 tunes differ, approval sound ${effect}, 60 roses at once play ${flood} tunes`]; }); }),
+        pump(1); let early = 0; const names = ['Rose', 'Finger Heart', 'Doughnut', 'Perfume', 'Little Crown', 'Boxing Gloves'];
+        const tunes = names.map((g) => { notes.length = 0; gift('x', g, 7); pump(7); early += notes.length; notes.length = 0; say('me', 'dash'); pump(0.1); const t = notes.map((n) => n[0]).join('-'); pump(6); return t; });
+        return [early === 0 && new Set(tunes).size === 6 && !tunes.includes('') && !__g.wishes().length, `notes before the command: ${early}; ${new Set(tunes).size} of 6 sounds differ`]; }); }),
     check('fancy names are not cut in half', (p) => p.evaluate(() => {
       const bold = Array.from('Luis Miguelena').map((c) => /[a-z]/.test(c) ? String.fromCodePoint(0x1D41A + c.charCodeAt(0) - 97) : /[A-Z]/.test(c) ? String.fromCodePoint(0x1D400 + c.charCodeAt(0) - 65) : c).join('');
       __g.enq({ event: 'chat', data: { uniqueId: 'l', nickname: bold, comment: 'hi' } }); pump(0.5);
@@ -136,7 +134,8 @@ const SMALL = [2700, 725, 275, 122];
       await p.evaluate(() => { fill(8); __g.s.timeLeft = 421; pump(90); __g.save(); }); await p.goto('about:blank'); await p.goto(url());
       return p.evaluate(() => { let max = 0; for (let i = 0; i < 15; i++) { pump(1); max = Math.max(max, [...__g.s.tokens.values()].filter((t) => t.isBoss).length); } return [max === 0 && __g.s.timeLeft < 420, `clock ${Math.round(__g.s.timeLeft)}, bosses ${max}`]; }); }),
     check('gifts only look nice without &power=1', powers(false)),
-    check('gift powers with &power=1: blades, shake, shield', powers(true), '&power=1'),
+    ...(file === 'index.html' ? [check('the live game ignores power=1: no gift damage, no shield', powers(false), '&power=1')] : [
+    check('gift powers with &power=1: blades, shake, shield', powers(true), '&power=1')]),
     check('taps and hits grow every 5 minutes', (p) => p.evaluate(() => {
       say('solo', 'hi'); pump(1); const s = __g.s, out = [];
       for (const left of [800, 500, 200]) { s.timeLeft = left; pump(0.1); const a = hp('solo'); tap('solo', 20000); pump(0.2); out.push((hp('solo') - a) / 20000); [...s.tokens.values()].filter((t) => t.isBoss).forEach((t) => s.tokens.delete(t.id)); }
@@ -189,14 +188,14 @@ const SMALL = [2700, 725, 275, 122];
       const texts = await p.evaluate(() => { say('u0', '!level'); pump(0.3); const a = document.getElementById('welcome').textContent; for (let i = 0; i < 5; i++) say('u0', '!level'); pump(0.5); return a; }); await p.waitForTimeout(2200);
       const gone = await p.evaluate(() => document.getElementById('welcome').classList.contains('hidden'));
       return [texts === 'u0: Lv 11, Champion, 3 wins' && gone, texts]; }),
-    ...[['off unless asked', undefined], ['on with auto=1', 'auto=1']].map(([word, q]) => check(`automatic wishes: ${word}`, async (p) => {
+    ...[['off unless asked', undefined, false], [file === 'index.html' ? 'live ignores auto=1' : 'on with auto=1', 'auto=1', file !== 'index.html']].map(([word, q, on]) => check(`automatic wishes: ${word}`, async (p) => {
       if (q) { await p.goto(p.url() + '&' + q); }
       const r = await p.evaluate(() => { fill(3); const s = __g.s, left = () => __g.wishes().map((w) => w.userId + ':' + w.key).join(), hp0 = () => hp('u1');
         for (const t of s.tokens.values()) t.shield = 99; const before = hp0(); // shields stop the fighting, so only a gift could change HP
         gift('u1', 'Rose', 1); gift('u1', 'Rose', 1); gift('u2', 'Rose', 1); gift('u0', 'Lion', 30000); pump(0.3); const at0 = left();
         pump(5.2); const at5 = left(), gain = hp0() - before; pump(5.2); const at10 = left();
         gift('u0', 'Rose', 1); pump(0.3); s.timeLeft = 0.2; pump(7); const podium = left(); return { at0, at5, at10, podium, phase: s.phase, gain, perk: __g.perks().guard }; });
-      const all = 'u1:spin,u1:spin,u2:spin,u0:thanks', good = q ? r.at5 === 'u2:spin,u0:thanks' && r.at10 === 'u0:thanks' : r.at5 === all && r.at10 === all;
+      const all = 'u1:spin,u1:spin,u2:spin,u0:thanks', good = on ? r.at5 === 'u2:spin,u0:thanks' && r.at10 === 'u0:thanks' : r.at5 === all && r.at10 === all;
       return [r.at0 === all && good && r.podium.endsWith('u0:spin') && r.phase === 'ROUND_END' && r.gain === 0 && r.perk === 0, JSON.stringify(r)]; })),
     ...[['small game', 12], ['crowd', 42]].map(([word, n]) => check(`a giant never covers a boss: ${word}`, (p) => p.evaluate((n) => {
       fill(n); const s = __g.s, grown = s.tokens.get('u1'); grown.color = '#00ff00'; grown.score = 90000; pump(4); __g.boss(); pump(0.5); // a full-grown giant and a beaten-down, smaller boss
