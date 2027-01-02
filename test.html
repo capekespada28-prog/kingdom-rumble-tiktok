@@ -3193,8 +3193,8 @@
         const avgHp = f.length ? f.reduce((sum, t) => sum + t.score, 0) / f.length : 0;
         const n = f.length, sum = f.reduce((a, t) => a + raidPower(t), 0);
         const power = n ? f.reduce((a, t) => a + raidPower(t) ** 2, 0) / sum : 1; // big bubbles touch the boss more, so they count more
-        // a small arena fills up, so each extra fighter adds less; in a crowd everyone keeps hitting
-        const reach = state.packed ? BOSS.perCrowdFighter * n : BOSS.smallRoom * (1 - Math.exp(-n / 3.5));
+        // a small arena fills up, so each extra fighter adds less; in a crowd everyone keeps hitting, but above 50 there is less space around a boss
+        const reach = state.packed ? BOSS.perCrowdFighter * (Math.min(n, 50) + Math.max(0, n - 50) * 0.5) : BOSS.smallRoom * (1 - Math.exp(-n / 3.5));
         const steady = 1 + (state.packed ? 0.25 * Math.min(1, avgHp / 1500) : 0.8 * Math.min(1, avgHp / 4000) * Math.min(1, Math.max(0, n - 1) / 7)); // strong fighters are knocked out less, so they hit more
         const raw = BOSS.hard * reach * power * steady;
         return { players: n, avgHp: Math.round(avgHp), hp: Math.min(BOSS.maxHp, Math.max(BOSS.minHp, Math.round(raw / 50) * 50)) };
