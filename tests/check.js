@@ -214,6 +214,15 @@ const SMALL = [2700, 725, 275, 122];
       for (let i = 0; i < 100; i++) { pump(0.1); for (const t of s.tokens.values()) { const q = last.get(t.id); if (q) { const d = Math.hypot(t.x - q[0], t.y - q[1]) * s.zoom; path += d; c++; still.set(t.id, (still.get(t.id) || 0) + d); } last.set(t.id, [t.x, t.y]); } }
       const speed = Math.round(path / c * 10), slowest = Math.round(Math.min(...still.values()) / 10);
       return [s.phase === 'PLAY' && s.timeLeft > 800 && s.tokens.size >= n && speed > 60 && slowest > 25, `average ${speed} px/s, slowest fighter ${slowest} px/s, ${s.tokens.size} fighters`]; }, n))),
+    ...[8, 64].map((n) => check(`!find shows a fighter even behind a giant and a boss (${n} players)`, (p) => p.evaluate((n) => {
+      fill(n, [9000, 5000, 3000]); const s = __g.s, me = () => s.tokens.get('u5'); __g.boss(); s.timeLeft = 700; pump(1);
+      const cyan = (who) => { // arrow pixels right above the fighter
+        const big = s.tokens.get('u0'), c = document.querySelector('#arenaFrame canvas') || document.querySelector('canvas'), v = __g.view();
+        const t = me(); t.score = 60; t.shield = 9; t.x = big.x = 240; t.y = big.y = 260; pump(1 / 60);
+        const x = Math.round(v.x + t.x * v.k), y = Math.round(v.y + t.y * v.k), d = c.getContext('2d').getImageData(Math.max(0, x - 60), Math.max(0, y - 160), 120, 170).data; let k = 0;
+        for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 34) < 12 && Math.abs(d[i + 1] - 211) < 12 && Math.abs(d[i + 2] - 238) < 12) k++; return k; };
+      const before = cyan(); say('u5', '!find'); pump(0.3); const on = cyan(); pump(5); const later = cyan(); pump(4); const after = cyan();
+      return [on > 150 && later > 150 && before < 40 && after < 40, `arrow pixels: before ${before}, on ${on}, after 5 s ${later}, after 9 s ${after}`]; }, n))),
     check('HP rush: 10 s on screen, taps x3, then normal', (p) => p.evaluate(() => {
       const s = __g.s, text = () => { const e = document.getElementById('hostBanner'); return e.classList.contains('hidden') ? '' : e.textContent; };
       say('a', 'hi'); pump(9);

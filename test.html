@@ -3024,7 +3024,7 @@
                 tok.vy += Math.sin(ang) * FAIR.dashSpeed;
                 spawnFloatingText(tok.x, tok.y - tok.r - 12, 'DASH!', '#67e8f9', 13);
               }
-            } else if (msg.startsWith('!find')) tok.findPulse = 4;
+            } else if (msg.startsWith('!find')) { tok.findPulse = 4; tok.findT = FIND_SECONDS; }
             else if (/^!(level|lvl|rank)\b/.test(msg)) showLevel(tok);
             else if (msg.startsWith('!blade')) tok.weaponStyle = 'kunai';
             else if (msg.startsWith('!katana')) tok.weaponStyle = 'katana';
@@ -3381,6 +3381,7 @@
           const m = milestoneOf(t.score);
           t.milestone = m;
           if (t.nameT > 0) t.nameT -= dt;
+          if (t.findT > 0) t.findT -= dt;
           if (t.dashT > 0) t.dashT = Math.max(0, t.dashT - dt);
           if (t.dashCd > 0) t.dashCd = Math.max(0, t.dashCd - dt);
 
@@ -3694,6 +3695,25 @@
         const size = t.r * FIGURE_SIZE * 0.88 * (1 + Math.sin(performance.now() * 0.004 + t.r) * 0.02 + (t.hitFlash > 0 ? 0.06 : 0));
         ctx.drawImage(figureSprite(t), t.x - size / 2, t.y - size / 2, size, size);
       }
+      // !find: for a few seconds the fighter is drawn in front of everything, never tiny, with a bouncing arrow and a big name.
+      // Long enough for viewers who see the stream late.
+      const FIND_SECONDS = 8;
+      function drawFound(t) {
+        const real = t.r, r = t.r = Math.max(t.r * giantScale(t), 30 / state.zoom), z = 1 / state.zoom, a = Math.min(1, t.findT * 2);
+        ctx.globalAlpha = a; drawBody(t, 2);
+        t.r = real;
+        ring(t.x, t.y, r, '#ffffff', 4 * z, a);
+        ring(t.x, t.y, r + (7 + Math.sin(t.findT * 8) * 3) * z, '#22d3ee', 6 * z, a);
+        const text = textSprite(`${Array.from(t.handle).slice(0, 12).join('')} ${fmtNum(t.score)}`, Math.round(24 * z), '#67e8f9');
+        const up = t.y - r > 82 * z ? -1 : 1; // the arrow comes from above, or from below at the top edge
+        const tip = t.y + up * (r + (14 + Math.abs(Math.sin(t.findT * 4)) * 9) * z);
+        ctx.globalAlpha = a; ctx.fillStyle = '#22d3ee'; ctx.strokeStyle = '#07040d'; ctx.lineWidth = 3 * z;
+        ctx.beginPath(); ctx.moveTo(t.x, tip); ctx.lineTo(t.x - 15 * z, tip + up * 22 * z); ctx.lineTo(t.x + 15 * z, tip + up * 22 * z); ctx.closePath(); ctx.stroke(); ctx.fill();
+        const x = Math.min(state.worldW - text.w / 2 - 4, Math.max(text.w / 2 + 4, t.x)), y = tip + up * 39 * z;
+        ctx.fillStyle = 'rgba(7,4,13,0.9)'; ctx.fillRect(x - text.w / 2 - 5 * z, y - 16 * z, text.w + 10 * z, 32 * z);
+        blitText(text, x, y);
+        ctx.globalAlpha = 1;
+      }
       function drawBody(t, letters) { if (FIGURES[t.id] && t.isBoss) { drawBoss(t); return; } ctx.drawImage(bodySprite(t, letters), t.x - t.r, t.y - t.r, t.r * 2, t.r * 2); }
       // raid readout on the boss itself, so it takes no HUD space
       const raidText = (t) => `${fmtNum(t.score)}/${fmtNum(t.raidMax || t.score)} \u00b7 ${Math.max(0, Math.ceil(bossLeft))}s`;
@@ -3782,7 +3802,7 @@
 
       // shield: a soft green glow; the bright ring gets shorter as hits use it up
       function drawGuard(t) {
-        const a = Math.min(1, guards.get(t.id)), r = t.r * giantScale(t) + (state.packed ? 4 : 9);
+        const a = Math.min(1, guards.get(t.id)), r = t.r + (state.packed ? 4 : 9);
         ring(t.x, t.y, r, '#34d399', state.packed ? 7 : 14, 0.3 * a);
         ctx.globalAlpha = 0.95 * a; ctx.strokeStyle = '#d1fae5'; ctx.lineWidth = state.packed ? 3 : 4;
         ctx.beginPath(); ctx.arc(t.x, t.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (armor.get(t.id) || 0) / POWER.armor); ctx.stroke();
@@ -3818,7 +3838,7 @@
 
       // who just joined, commented or used !find: their name on a dark tag, above everything else
       function drawCrowdName(t) {
-        if (t.isBoss || state.topIds.has(t.id) || t.id === state.titanId || !(t.nameT > 0 || t.findPulse > 1.6)) return;
+        if (t.findT > 0 || t.isBoss || state.topIds.has(t.id) || t.id === state.titanId || !(t.nameT > 0 || t.findPulse > 1.6)) return;
         const name = textSprite(Array.from(t.handle).slice(0, 10).join(''), 15, '#ffffff');
         const x = Math.min(state.worldW - name.w / 2, Math.max(name.w / 2, t.x)), y = t.y - t.r < 24 ? t.y + t.r + 12 : t.y - t.r - 12;
         ctx.fillStyle = 'rgba(7,4,13,0.8)'; ctx.fillRect(x - name.w / 2, y - 10, name.w, 20);
@@ -3936,6 +3956,7 @@
           blitText(txt, Math.min(state.worldW - txt.w / 2 - 4, Math.max(txt.w / 2 + 4, ft.x)), ft.y);
         }
         ctx.globalAlpha = 1;
+        for (const t of tokens) if (t.findT > 0) drawFound(t);
       }
 
       const els = {};
