@@ -28,8 +28,10 @@ const SMALL = [2700, 725, 275, 122];
   const url = (q, host) => `file://${dir}/${file}?mode=live&host=${host || 'me'}${q || ''}`;
   let failed = 0;
   const only = process.argv[3]; // node tests/check.js test.html refresh   runs only the checks with that word
+  const part = process.env.PART && process.env.PART.split('/').map(Number); let seq = 0; // PART=1/3 runs the first third, so parts can run side by side
   const check = async (name, run, q, host) => {
     if (only && !name.includes(only)) return;
+    if (part && seq++ % part[1] !== part[0] - 1) return;
     const ctx = await browser.newContext({ viewport: { width: 540, height: 960 } });
     const page = await ctx.newPage(), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -194,6 +196,30 @@ const SMALL = [2700, 725, 275, 122];
         worst = Math.max(worst, green / (d.length / 4));
       }
       return [worst < 0.02, `${Math.round(worst * 100)}% of the face covered at most`]; }, n))),
+    check('HP rush: 10 s on screen, taps x3, then normal', (p) => p.evaluate(() => {
+      const s = __g.s, text = () => { const e = document.getElementById('hostBanner'); return e.classList.contains('hidden') ? '' : e.textContent; };
+      say('a', 'hi'); pump(9);
+      const per = () => { const b = hp('a'); tap('a', 2000); pump(0.05); return (hp('a') - b) / 2000; };
+      const before = per(); s.timeLeft = 720.5; pump(1); const warn = text(), early = per(); pump(5); const on = text(), rush = per(); pump(10); const late = [text(), per()]; pump(9); const after = per();
+      const starts = [800, 540, 300, 120].map((at) => { s.timeLeft = at + 0.5; pump(1); const r = /^HP RUSH/.test(text()); pump(30); return r ? 1 : 0; }).join('');
+      say('x', '!rush'); pump(0.2); const viewer = text(); say('me', '!rush'); pump(0.2); const resting = text(); s.timeLeft = 200; pump(60); say('me', '!rush'); pump(0.2); const host = text();
+      say('me', '!restart'); pump(0.2); say('me', '!restart'); pump(0.2); const reset = text();
+      s.timeLeft = 31; pump(3); say('me', '!rush'); pump(7); const last = per() / 1.5; // the last 30 s already pay double
+      const near = (v, w) => Math.abs(v - w) < 0.25;
+      return [near(before, 3) && near(early, 3) && /^HP RUSH in \d/.test(warn) && /^HP RUSH x3/.test(on) && near(rush, 9) && late[0] === '' && near(late[1], 9) && near(after, 3) && starts === '0111' && !viewer && !resting && /^HP RUSH in/.test(host) && !reset && near(last, 9),
+        JSON.stringify({ before, warn, early, on, rush, late, after, starts, resting, host, reset, last })]; })),
+    check('no tap is lost: joining, just joined, waiting line, burst, chat break', (p) => p.evaluate(() => {
+      const s = __g.s, out = {}, per = (got, n) => +(got / n).toFixed(1);
+      tap('j', 1010); pump(0.3); out.joining = per(hp('j') - 100, 1000);
+      say('n', 'hi'); tap('n', 1000); pump(0.02); out.justJoined = per(hp('n') - 100, 1000);
+      for (let i = 0; i < 120; i++) say('w' + i, 'hi'); pump(9);
+      const w = [...s.tokens.values()].find((t) => t.bench === true); let b = w.score; tap(w.id, 1000); pump(0.1); out.waiting = per(w.score - b, 1000);
+      const all = [...s.tokens.values()].filter((t) => !t.isBoss), had = new Map(all.map((t) => [t.id, t.score])); // everyone taps at once, in 5 messages each
+      for (const t of all) t.shield = 99;
+      for (let k = 0; k < 5; k++) all.forEach((t) => tap(t.id, 200)); pump(0.5);
+      const gains = all.map((t) => (hp(t.id) - had.get(t.id)) / 1000); out.burst = [Math.min(...gains).toFixed(1), Math.max(...gains).toFixed(1)].map(Number);
+      say('me', '!pause'); pump(0.2); b = hp('j'); tap('j', 1000); pump(0.2); out.chatBreak = per(hp('j') - b, 1000);
+      return [[out.joining, out.justJoined, out.waiting, ...out.burst, out.chatBreak].every((v) => v > 2.6 && v < 3.4), 'HP per tap (3 expected): ' + JSON.stringify(out)]; })),
     check('!restart: hosts only, asks first, keeps levels and gifts', async (p) => {
       await p.evaluate(() => { fill(8, [9000, 4000]); __g.careers().u0 = { xp: 2500, rounds: 9, wins: 3, streak: 2, kos: 5, raids: 1, blows: 0, at: 1 }; gift('u1', 'Rose', 1); gift('u2', 'Lion', 30000); __g.s.timeLeft = 400; __g.boss(true); pump(1); }); await p.waitForTimeout(17000); // let the join banners finish
       const look = () => p.evaluate(() => { const t = document.getElementById('welcome'); return { left: Math.round(__g.s.timeLeft), top: Math.max(...[...__g.s.tokens.values()].map((t) => t.score)), boss: [...__g.s.tokens.values()].filter((t) => t.isBoss).length, n: __g.s.tokens.size, gifts: __g.wishes().length, career: JSON.stringify(__g.careers().u0), text: t.classList.contains('hidden') ? '' : t.textContent }; });

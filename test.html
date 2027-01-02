@@ -1640,6 +1640,9 @@
         dashSeconds: 0.7, dashSpeed: 340 };
       // every 5 minutes of a round taps give more HP and hits do more damage: minutes 0-5, 5-10, 10-15
       const HEAT = { every: 300, tap: [1, 1.25, 1.5], damage: [1, 1.15, 1.3] };
+      // HP rush: for 10 seconds every tap is worth 3 times as much. Starts by itself at these times left, or with the host's !rush.
+      // "late" keeps the bonus for a few unshown seconds, because viewers see the stream late and TikTok sends taps in groups.
+      const RUSH = { at: [720, 540, 300, 120], warn: 5, seconds: 10, late: 8, times: 3, rest: 60 };
       const heat = () => ENDLESS ? 0 : Math.max(0, Math.min(HEAT.tap.length - 1, Math.floor((state.roundDuration - state.timeLeft) / HEAT.every)));
       const IS_TEST = /test\.html$/i.test(window.location.pathname);
       // Everything is SAFE: only comments and 10 taps join, no bots, and gifts never act by themselves. The tester follows
@@ -2120,7 +2123,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|restart|the boss!|bosses|SHOWDOWN|^(Thank you|Blade spin|Arena shake|New giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|restart|HP rush|the boss!|bosses|SHOWDOWN|^(Thank you|Blade spin|Arena shake|New giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2400,6 +2403,7 @@
         knockedOut.clear();
         const early = new Map(state.early);
         resetBoss();
+        resetRush();
         state.tokens.clear();
         state.waiting = 0;
         state.particles = []; state.floatingTexts = []; state.shockwaves = []; state.koFeed = [];
@@ -2852,6 +2856,7 @@
         } else if (cmd === 'next') {
           if (state.phase === 'ROUND_END') nextRound();
         } else if (cmd === 'restart') askRestart();
+        else if (cmd === 'rush') callRush();
         else if (cmd === 'boss') callBoss();
         else if (cmd === 'pause') state.pauseT = PAUSE_SECONDS;
         else if (cmd === 'resume') state.pauseT = 0;
@@ -2874,7 +2879,7 @@
       }
       function hostBanner() {
         const el = $('hostBanner');
-        const text = state.pauseT > 0 ? `Chat break · ${Math.ceil(state.pauseT)}s` : '';
+        const text = state.pauseT > 0 ? `Chat break · ${Math.ceil(state.pauseT)}s` : rushText();
         el.classList.toggle('hidden', !text);
         if (text) setText('hostBanner', text);
       }
@@ -2888,10 +2893,36 @@
         if (!TAP_JOIN) return null;
         const n = (joinTaps.get(id) || 0) + Math.max(1, Math.round(Number(ev.count) || 1));
         joinTaps.delete(id);
-        if (n >= TAP_JOIN) return { type: 'chat', userId: id, handle: ev.handle || ev.nickname || id, avatarUrl: ev.avatarUrl || ev.profilePictureUrl || '', message: '' };
+        if (n >= TAP_JOIN) return { type: 'chat', extra: n - TAP_JOIN, userId: id, handle: ev.handle || ev.nickname || id, avatarUrl: ev.avatarUrl || ev.profilePictureUrl || '', message: '' };
         joinTaps.set(id, n);
         if (joinTaps.size > 1000) joinTaps.delete(joinTaps.keys().next().value);
         return null;
+      }
+      let rushT = 0, rushRest = 0, rushClock = null; // seconds left including warning and late taps; rest before the next !rush; clock last frame
+      const rushOn = () => rushT > 0 && rushT <= RUSH.seconds + RUSH.late;
+      const tapTimes = () => Math.max(!ENDLESS && state.timeLeft <= SHOWDOWN_SECONDS ? 2 : 1, rushOn() ? RUSH.times : 1); // the two never multiply
+      function startRush() {
+        if (rushT > RUSH.late) return; // already announced or running
+        rushT = RUSH.warn + RUSH.seconds + RUSH.late;
+        rushRest = rushT + RUSH.rest;
+      }
+      function resetRush() { rushT = rushRest = 0; rushClock = null; }
+      function callRush() {
+        if (state.phase !== 'PLAY' || rushT > RUSH.late) return;
+        if (rushRest > 0) announce(`Next HP rush in ${Math.ceil(rushRest)}s`); else startRush();
+      }
+      function updateRush(elapsed) {
+        const before = rushT, shown = RUSH.seconds + RUSH.late;
+        rushT = Math.max(0, rushT - elapsed);
+        rushRest = Math.max(0, rushRest - elapsed);
+        if (before > shown && rushT <= shown) playTune(EFFECT_TUNES.grow);
+        if (!ENDLESS && rushClock !== null && RUSH.at.some((at) => rushClock > at && state.timeLeft <= at && rushClock - state.timeLeft < 2)) startRush();
+        rushClock = state.timeLeft;
+      }
+      function rushText() {
+        const shown = RUSH.seconds + RUSH.late;
+        if (rushT > shown) return `HP RUSH in ${Math.ceil(rushT - shown)}...`;
+        return rushT > RUSH.late ? `HP RUSH x${RUSH.times} \u00b7 ${Math.ceil(rushT - RUSH.late)}s` : '';
       }
       function addTaps(t, count, mult) {
         let hp = 0;
@@ -2902,7 +2933,7 @@
         t.tapUntil = performance.now() + FAIR.tapGuard * 1000;
         t.findPulse = 1.6;
         upsertToken({ userId: t.id, handle: t.handle, avatarUrl: t.avatarUrl, deltaScore: hp });
-        spawnFloatingText(t.x, t.y - t.r - 14, `\u2764 +${hp}`, '#fb7185', 15);
+        if (t.bench === false) spawnFloatingText(t.x, t.y - t.r - 14, `\u2764 +${hp}`, rushOn() ? '#fde047' : '#fb7185', rushOn() ? 19 : 15);
       }
       function drainSpawnQueue() {
         let count = 0;
@@ -2918,7 +2949,7 @@
 
           if (type === 'gift') { addWish(ev); continue; }
           if (type === 'chat' && isHost(userId)) {
-            const c = /^!(do|spin|approve|yes|ok|skip|thanks?|next|restart|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
+            const c = /^!(do|spin|approve|yes|ok|skip|thanks?|next|restart|rush|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
             if (c) { hostCommand(c[1].toLowerCase()); continue; }
             // TikTok blocked every approve word on a real LIVE but lets !dash through, so a host's !dash also handles the oldest gift
             if (wishes.length && /^!dash\b/i.test(String(ev.message || ev.comment || '').trim())) hostCommand(wishes[0].key === 'thanks' ? 'thank' : 'do');
@@ -2927,8 +2958,10 @@
           // taps let a viewer join, then help only their own fighter; the screen never asks for them
           if (SAFE_MODE && type === 'like') {
             const t = state.tokens.get(String(userId));
-            if (!t) { const join = tapsToJoin(ev, String(userId)); if (join) state.spawnQueue.unshift(join); } // enters just like a comment
-            else if (t.bench === false) addTaps(t, Math.max(1, Math.round(Number(ev.count) || 1)), !ENDLESS && state.timeLeft <= SHOWDOWN_SECONDS ? 2 : 1);
+            if (!t) { // enters just like a comment; taps beyond the ones needed to join count as HP
+              const join = tapsToJoin(ev, String(userId));
+              if (join) state.spawnQueue.unshift(...(join.extra > 0 ? [join, { ...ev, count: join.extra }] : [join]));
+            } else addTaps(t, Math.max(1, Math.round(Number(ev.count) || 1)), tapTimes()); // also just after joining and in the waiting line
             continue;
           }
 
@@ -4050,7 +4083,7 @@
         add('+1 comment', join(1)); add('+10 comments', join(10)); add('+50 comments', join(50));
         add('New viewer taps x10', () => { const id = `tapper${++n}`; enqueueEvent({ type: 'like', userId: id, handle: id, count: 10 }); });
         add('!dash', () => chat(any(), '!dash')); add('!find', () => chat(any(), '!find')); add('!level', () => chat(any(), '!level'));
-        group('Taps', `${TAP_HP[0]} to ${TAP_HP[1]} HP each, no limit, more after 5 and 10 min, double in the last ${SHOWDOWN_SECONDS}s`, 'taps');
+        group('Taps', `${TAP_HP[0]} to ${TAP_HP[1]} HP each, no limit, more after 5 and 10 min, double in the last ${SHOWDOWN_SECONDS}s, x${RUSH.times} in an HP rush`, 'taps');
         add('Leader taps x15', () => tap(leader(), 15)); add('Smallest taps x15', () => tap(fighters().sort((a, b) => a.score - b.score)[0], 15));
         add('Everyone taps x15', () => fighters().forEach((t) => tap(t, 15))); add('Leader taps x1000', () => tap(leader(), 1000));
         group('Gifts', 'Plays a tune, then waits for the host. Never gives HP', 'gifts');
@@ -4063,7 +4096,7 @@
           const wait = BOSS.notBeforeSec - (state.roundDuration - state.timeLeft);
           showToast(state.phase !== 'PLAY' ? 'No raid on the winners screen' : wait > 0 ? `Raid queued: starts ${Math.ceil(wait / 60)} min into the round` : 'Raid queued');
         });
-        add('!pause', host('pause')); add('!resume', host('resume')); add('!next', host('next')); add('!restart', host('restart'));
+        add('!pause', host('pause')); add('!resume', host('resume')); add('!next', host('next')); add('!restart', host('restart')); add('!rush', host('rush'));
         group('Test shortcuts', 'Only here, not in the live game', 'tools');
         add('Boss raid now', () => { spawnBoss(); const b = state.tokens.get('shadow_boss'), sc = raidScale(); if (b) showToast(`${sc.players} fighters, average ${fmtNum(sc.avgHp)} HP: boss ${fmtNum(b.raidMax)} HP`); });
         add('Boss wave now', () => { if (bossCount()) showToast('A raid is already on'); else spawnBoss(true); });
@@ -4352,6 +4385,7 @@
         drainSpawnQueue();
         manageBots(elapsed);
         runAutoWish(elapsed);
+        updateRush(elapsed);
         manageBoss(elapsed);
         pickFighters(now);
         stepPhysics(dt);
