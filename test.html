@@ -1488,9 +1488,9 @@
         </div>
 
         <div id="leaderChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
-        <div id="packedHint" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-amber-100">Comment to join · !dash to charge · !find yourself</div>
+        <div id="packedHint" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-amber-100">Comment to join · dash to charge · find yourself</div>
         <div id="waitingInfo" class="hidden glass-pill rounded-lg px-2 py-1 text-center text-[13px] font-bold text-amber-200"></div>
-        <div id="hintRow" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-purple-100">Comment to join. <b class="text-amber-300">!dash</b> charges, <b class="text-amber-300">!find</b> shows you.</div>
+        <div id="hintRow" class="glass-pill rounded-lg px-2 py-1 text-center text-[12px] font-bold text-purple-100">Comment to join. <b class="text-amber-300">dash</b> charges, <b class="text-amber-300">find</b> shows you.</div>
         <div id="koFeed" class="flex flex-col gap-1 items-start max-w-full"></div>
 
         <div id="chanceBanner" class="hidden chance-banner rounded-xl px-3 py-1.5 text-center">
@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v4.3';
+      const VERSION = 'v4.4';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -2147,6 +2147,14 @@
         next();
       }
 
+      // viewer commands work with or without "!". Without it, the word must be the whole comment, so normal chat never triggers one.
+      function viewerCommand(text) {
+        const msg = String(text || '').trim().toLowerCase();
+        const marked = /^[!\uff01\u00a1]\s*(dash|find|level|lvl|rank)/.exec(msg);
+        const words = marked ? null : /^(?:(dash)(?: dash)*|(find)(?: me| myself| yourself)?|(level)|(my level))$/.exec(msg.replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+        const word = marked ? marked[1] : words ? words[1] || words[2] || 'level' : '';
+        return word === 'lvl' || word === 'rank' ? 'level' : word;
+      }
       function afterEvent(ev, type, id, isNew) {
         const t = state.tokens.get(id);
         if (!t) return;
@@ -3086,7 +3094,7 @@
             const c = /^!(do|spin|approve|yes|ok|skip|thanks?|next|restart|rush|final|nofinal|boss|pause|resume)\b/i.exec(String(ev.message || ev.comment || '').trim());
             if (c) { hostCommand(c[1].toLowerCase()); continue; }
             // TikTok blocked every approve word on a real LIVE but lets !dash through, so a host's !dash also handles the oldest gift
-            if (wishes.length && /^!dash\b/i.test(String(ev.message || ev.comment || '').trim())) hostCommand(wishes[0].key === 'thanks' ? 'thank' : 'do');
+            if (wishes.length && viewerCommand(ev.message || ev.comment) === 'dash') hostCommand(wishes[0].key === 'thanks' ? 'thank' : 'do');
           }
 
           // taps let a viewer join, then help only their own fighter; the screen never asks for them
@@ -3109,9 +3117,10 @@
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: likes * mult });
             tok.findPulse = 1.6;
           } else if (type === 'chat') {
-            const msg = String(ev.message || ev.comment || '').trim().toLowerCase();
+            const cmd = viewerCommand(ev.message || ev.comment);
+            const msg = String(ev.message || ev.comment || '').trim().toLowerCase(); // the old weapon words
             const tok = upsertToken({ userId, handle, avatarUrl, deltaScore: SAFE_MODE ? 0 : 5 * mult });
-            if (msg.startsWith('!dash') && tok.dashCd <= 0) {
+            if (cmd === 'dash' && tok.dashCd <= 0) {
               tok.dashCd = 6; tok.dashT = FAIR.dashSeconds;
               let nearest = null;
               let bestD = Infinity;
@@ -3126,8 +3135,8 @@
                 tok.vy += Math.sin(ang) * FAIR.dashSpeed;
                 spawnFloatingText(tok.x, tok.y - tok.r - 12, 'DASH!', '#67e8f9', 13);
               }
-            } else if (msg.startsWith('!find')) { tok.findPulse = 4; tok.findT = FIND_SECONDS; }
-            else if (/^!(level|lvl|rank)\b/.test(msg)) showLevel(tok);
+            } else if (cmd === 'find') { tok.findPulse = 4; tok.findT = FIND_SECONDS; }
+            else if (cmd === 'level') showLevel(tok);
             else if (msg.startsWith('!blade')) tok.weaponStyle = 'kunai';
             else if (msg.startsWith('!katana')) tok.weaponStyle = 'katana';
             else if (msg.startsWith('!scythe')) tok.weaponStyle = 'scythe';

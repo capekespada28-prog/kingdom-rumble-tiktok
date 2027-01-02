@@ -260,6 +260,13 @@ const SMALL = [2700, 725, 275, 122];
       await p.reload(); const b = await p.evaluate(() => { pump(1); return { ids: __g.final().ids.join(), night: Object.keys(__g.night()).length, word: document.getElementById('roundWord').textContent }; });
       return [a.pts[0] >= 8 && a.pts[1] >= 4 && a.line && a.ids === 'u0,u1,u2,u3,u4' && a.swapped === 'u0,u2,u3,u4,u5' && b.ids === a.swapped && b.night >= 7 && /Final/.test(b.word), JSON.stringify({ a, b })];
     }),
+    check('dash, find and level work without "!", and normal chat does not', (p) => p.evaluate(() => {
+      fill(8); const s = __g.s, me = () => s.tokens.get('u3'), bad = [];
+      const did = (text) => { const t = me(); t.dashCd = 0; t.dashT = 0; t.findT = 0; say('u3', text); pump(0.05); return t.dashT > 0 ? 'dash' : t.findT > 0 ? 'find' : ''; };
+      for (const [want, list] of [['dash', ['dash', 'Dash', 'DASH!!', ' dash ', '!dash', '! dash', '!Dash now', 'dash \u{1F525}', 'dash dash dash', '\uff01dash']], ['find', ['find', 'Find me', 'find yourself', '!find', 'FIND?']], ['', ['what is dash', 'dash is cool', 'i cant find it', 'dashboard', 'finding nemo', 'me', 'join', '\u0434\u0430\u0448 dash', 'level up my game']]]) for (const t of list) { const got = did(t); if (got !== want) bad.push(`${t} -> ${got || 'nothing'}`); }
+      gift('u1', 'Rose', 1); pump(0.1); say('u2', 'dash'); pump(0.1); const viewer = __g.wishes().length; say('me', 'dash'); pump(0.2); const host = __g.wishes().length;
+      const hint = [document.getElementById('hintRow').textContent, document.getElementById('packedHint').textContent].join();
+      return [!bad.length && viewer === 1 && host === 0 && !/!/.test(hint), `wrong: ${bad.join('; ') || 'none'}; gifts waiting after a viewer's dash ${viewer}, after the host's ${host}`]; })),
     check('HP rush: 10 s on screen, taps x3, then normal', (p) => p.evaluate(() => {
       const s = __g.s, text = () => { const e = document.getElementById('hostBanner'); return e.classList.contains('hidden') ? '' : e.textContent; };
       say('a', 'hi'); pump(9);
