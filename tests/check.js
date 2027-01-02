@@ -194,6 +194,15 @@ const SMALL = [2700, 725, 275, 122];
         worst = Math.max(worst, green / (d.length / 4));
       }
       return [worst < 0.02, `${Math.round(worst * 100)}% of the face covered at most`]; }, n))),
+    check('!restart: hosts only, asks first, keeps levels and gifts', async (p) => {
+      await p.evaluate(() => { fill(8, [9000, 4000]); __g.careers().u0 = { xp: 2500, rounds: 9, wins: 3, streak: 2, kos: 5, raids: 1, blows: 0, at: 1 }; gift('u1', 'Rose', 1); gift('u2', 'Lion', 30000); __g.s.timeLeft = 400; __g.boss(true); pump(1); }); await p.waitForTimeout(17000); // let the join banners finish
+      const look = () => p.evaluate(() => { const t = document.getElementById('welcome'); return { left: Math.round(__g.s.timeLeft), top: Math.max(...[...__g.s.tokens.values()].map((t) => t.score)), boss: [...__g.s.tokens.values()].filter((t) => t.isBoss).length, n: __g.s.tokens.size, gifts: __g.wishes().length, career: JSON.stringify(__g.careers().u0), text: t.classList.contains('hidden') ? '' : t.textContent }; });
+      const type = async (who, wait) => { await p.evaluate(([who, wait]) => { say(who, '!restart'); pump(0.2); pump(wait); }, [who, wait || 0]); return look(); };
+      const before = await look(); await type('u3'); const viewer = await type('u3'); await type('me'); await p.waitForTimeout(1000); const first = await look(); await p.evaluate(() => pump(16)); await p.waitForTimeout(9000);
+      const late = await type('me'); const done = await type('me', 0.1); await p.waitForTimeout(2200); done.text = (await look()).text;
+      const wave = await p.evaluate(() => { __g.s.timeLeft = 421; pump(8); return [...__g.s.tokens.values()].filter((t) => t.isBoss).length; });
+      const stays = (r) => r.left < 401 && r.boss === 2;
+      return [stays(viewer) && stays(first) && first.text === 'Type !restart again to confirm' && stays(late) && done.left > 895 && done.top <= 150 && done.boss === 0 && done.n === 8 && done.gifts === before.gifts && done.gifts === 2 && done.career === before.career && done.text.startsWith('Round restarted!') && wave === 2, JSON.stringify({ viewer: viewer.left, first: first.text, late: late.left, done: [done.left, done.top, done.boss, done.n, done.gifts, done.text], wave })]; }),
     check('join with 10 taps', (p) => p.evaluate(() => { tap('q', 9); pump(1); const a = __g.s.tokens.has('q'); tap('q', 1); pump(1); return [!a && __g.s.tokens.has('q'), '9 taps no, 10 taps yes']; })),
     ...[['in a small game', 5], ['in a crowd', 45], ['during a boss raid', 8, 'boss'], ['during a chat break', 5, 'pause'], ['on the winners screen', 5, 'podium'], ['with a second host', 5, 'second']].map(([word, n, when]) =>
       check(`host !dash starts each gift's effect ${word}`, async (p) => {
