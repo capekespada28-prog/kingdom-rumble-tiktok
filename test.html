@@ -1678,8 +1678,9 @@
       const BAR = URL_PARAMS.get('bar');
       const WISH_BAR = BAR === '0' ? null : { left: 345, bottom: BAR === 'full' ? 445 : Math.min(600, Number(BAR) || 205) };
       document.getElementById('arenaFrame').classList.toggle('wish-bar', !!WISH_BAR);
-      // in a crowd the arena may reach a little into the faded top of the chat. ?chat=90 uses almost the whole screen
-      const CROWD_CHAT = Math.min(400, Math.max(60, Number(URL_PARAMS.get('chat')) || 235));
+      // space the fighters leave free at the bottom: they may go behind the faded top of the chat.
+      // ?chat=270 keeps them clear of it, ?chat=90 uses almost the whole screen. Banners always stay above the chat.
+      const CHAT_SPACE = Math.min(400, Math.max(60, Number(URL_PARAMS.get('chat')) || 170));
       const PAUSE_SECONDS = 20;
       const STORAGE_KEY = 'kingdom_rumble_state_v2' + SUFFIX;
 
@@ -3136,7 +3137,7 @@
         state.arenaBottomPad = parseFloat(css.getPropertyValue('--arena-bottom-pad')) || 250;
         state.arenaSidePad = Number.isFinite(side) ? side : 10;
       }
-      function arenaBottom() { return state.height - (state.arenaBottomPad || 250); }
+      function arenaBottom() { return state.height - CHAT_SPACE; }
       function randomY() { return 60 + Math.random() * Math.max(40, state.worldH - 140); }
       function targetZoom() {
         const n = Math.min(state.tokens.size, MAX_ON_SCREEN);
@@ -3162,7 +3163,7 @@
         if (!on) return false;
         state.zoom += (1 - state.zoom) * Math.min(dt * 3, 1);
         state.worldW = state.width / state.zoom;
-        state.worldH = Math.max(200, state.height - CROWD_CHAT - arenaTop()) / state.zoom;
+        state.worldH = Math.max(200, arenaBottom() - arenaTop()) / state.zoom;
         let sum = 0;
         for (const t of state.tokens.values()) if (!t.bench) sum += weight(t) ** 2;
         const goal = Math.min(30, Math.sqrt(0.82 * (state.worldW * state.worldH - barArea()) / (Math.PI * Math.max(1, sum))));
@@ -3182,7 +3183,7 @@
           state.crowdScale = k;
           for (const t of state.tokens.values()) t.r = computeRadius(t.score, t.isBoss);
         }
-        state.zoom += (targetZoom() - state.zoom) * Math.min(dt * 3, 1);
+        state.zoom += (targetZoom() * 1.07 - state.zoom) * Math.min(dt * 3, 1);
         state.worldW = state.width / state.zoom;
         state.worldH = Math.max(200, arenaBottom() - arenaTop()) / state.zoom;
       }
