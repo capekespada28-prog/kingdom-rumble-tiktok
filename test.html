@@ -1623,7 +1623,7 @@
       const MAX_ON_SCREEN = Math.min(300, Math.max(8, Number(URL_PARAMS.get('max')) || 100));
       // a viewer counts as still here this many minutes after their last comment, like, follow, share, gift or entry
       const ACTIVE_MS = Math.max(0.1, Number(URL_PARAMS.get('active')) || 5) * 60000;
-      const VERSION = 'v4.0';
+      const VERSION = 'v4.1';
       // boss raid event: tune here
       // raid HP = fighters x (hpPerPlayer + avgShare x their average HP, average counted up to avgCap)
       // Boss HP = what this room can do in one raid (measured in simulation) x `hard`. Raise `hard` for a tougher boss.
@@ -1631,8 +1631,11 @@
         maxHit: 8, notBeforeSec: 120, notInLastSec: 90, warnSec: 5 };
       // the boss wave: once per round, when the clock reaches `at`. Each boss gets `share` of a normal raid's HP.
       const WAVE = { at: 420, seconds: 75, bigRoom: 20, share: { 2: 0.95, 3: 0.95 } };
+      // the finale: one Kingdom King at `at`, gone before the last 30 seconds. No other raid starts after `quiet`.
+      // Every escape makes him `grudge` stronger next time (up to `maxEscapes` times); beating him resets that.
+      const KING = { id: 'kingdom_king', at: 150, seconds: 90, quiet: 240, hp: 1.5, grudge: 0.1, maxEscapes: 3 };
       // one id each, so bosses never overwrite each other. [id, name, body color, ring color]
-      const BOSSES = [['shadow_boss', 'SHADOW BOSS', '#581c87', '#e879f9'], ['crimson_boss', 'CRIMSON BOSS', '#881337', '#fb7185'], ['frost_boss', 'FROST BOSS', '#164e63', '#22d3ee']];
+      const BOSSES = [['shadow_boss', 'SHADOW BOSS', '#581c87', '#e879f9'], ['crimson_boss', 'CRIMSON BOSS', '#881337', '#fb7185'], ['frost_boss', 'FROST BOSS', '#164e63', '#22d3ee'], [KING.id, 'KINGDOM KING', '#3f1d0b', '#f5c84c']];
       // fairness: tune here
       const FAIR = { shieldNew: 6, shieldKo: 4, weakBelow: 300, weakDamage: 0.5, // new and small fighters last longer
         upset: 0.2, upsetPart: 0.0025, upsetSteal: 0.3, kingSteal: 0.6,           // the smaller one can win a clash; hits on #1 pay double
@@ -1950,7 +1953,7 @@
       // damage from a weapon effect, credited to its owner
       function hurt(victim, amount, source) {
         if (!state.tokens.has(victim.id) || victim.shield > 0 || victim.score <= 0) return;
-        if (victim.isBoss && source && !source.isBot) victim.hitters.add(source.id);
+        if (victim.isBoss && source && !source.isBot) { victim.hitters.add(source.id); dealt(victim, source.id, Math.min(amount, victim.score)); }
         amount = guarded(victim, amount);
         victim.score = Math.max(0, victim.score - amount);
         victim.r = computeRadius(victim.score, victim.isBoss);
@@ -2087,7 +2090,7 @@
       function saveRound() {
         if (!IS_LIVE_MODE || !roundLoaded) return;
         const here = Array.from(state.tokens.values()).filter((t) => !t.isBot && !t.isBoss && isActive(t.id));
-        const data = { at: Date.now(), phase: state.phase, timeLeft: state.timeLeft, finalKo: state.finalKo, titan: state.titanId, bossMark, wave: waveDone && !wavePending && !waveNext,
+        const data = { at: Date.now(), phase: state.phase, timeLeft: state.timeLeft, finalKo: state.finalKo, titan: state.titanId, bossMark, wave: waveDone && !wavePending && !waveNext, king: kingDone && !kingPending && !kingNext, kingNews,
           here: here.map((t) => ({ id: t.id, h: t.handle, a: t.avatarUrl, ago: Math.round(performance.now() - (lastSeen.get(t.id) || 0)) })),
           round: Array.from(state.round.values()).sort((a, b) => b.peak - a.peak).slice(0, 200),
           wishes, wishNo };
@@ -2114,7 +2117,7 @@
           state.finalKo = String(d.finalKo || '');
           if (state.tokens.has(d.titan)) state.titanId = d.titan;
           bossMark = Number(d.bossMark) || 0;
-          waveDone = !!d.wave;
+          waveDone = !!d.wave; kingDone = !!d.king; kingNews = String(d.kingNews || '');
           for (const x of d.round || []) state.round.set(x.id, x);
         } catch (_) {}
       }
@@ -2127,7 +2130,7 @@
       let welcoming = false;
       function announce(msg) {
         // milestones, dethroning and boss raids jump ahead of join messages
-        if (/unlocked|dethroned|raid|restart|HP rush|the boss!|bosses|SHOWDOWN|^(Thank you|Blade spin|Arena shake|New giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
+        if (/unlocked|dethroned|raid|restart|HP rush|king |king\b|the boss!|bosses|SHOWDOWN|^(Thank you|Blade spin|Arena shake|New giant)/i.test(msg)) { welcomes.unshift(msg); welcomes.length = Math.min(welcomes.length, 5); }
         else if (welcomes.length < 5) welcomes.push(msg);
         if (welcoming) return;
         const next = () => {
@@ -2135,7 +2138,7 @@
           const m = welcomes.shift();
           welcoming = !!m;
           el.classList.toggle('hidden', !m);
-          if (m) { el.textContent = m; setTimeout(next, m.startsWith('Thank you') || /beat the boss!/.test(m) ? 3500 : 1800); }
+          if (m) { el.textContent = m; setTimeout(next, m.startsWith('Thank you') || /beat the boss!|KING|King Slayer/.test(m) ? 3500 : 1800); }
         };
         next();
       }
@@ -2282,7 +2285,7 @@
       // ---- levels, win streaks and titles: they last between streams and only change looks, never HP or damage.
       // A round is paid out once, on the winners screen. Gifts give no experience.
       const CAREER_KEY = 'kingdom_rumble_careers_v1' + SUFFIX, MAX_CAREERS = 2000;
-      const XP = { round: 20, ko: 2, maxKos: 25, raid: 15, finalBlow: 10, win: 50, winPlayers: 3, perLevel: 25 };
+      const XP = { round: 20, ko: 2, maxKos: 25, raid: 15, finalBlow: 10, win: 50, winPlayers: 3, king: 25, slayer: 25, perLevel: 25 };
       const LEVEL_LOOKS = [[30, '#67e8f9'], [20, '#f5c84c'], [10, '#cbd5e1'], [5, '#d98a4b'], [2, '#a78bfa']]; // diamond, gold, silver, bronze, starter
       let careers = Object.create(null);
       if (IS_LIVE_MODE) {
@@ -2290,7 +2293,7 @@
           const saved = JSON.parse(localStorage.getItem(CAREER_KEY)) || {};
           for (const id of Object.keys(saved)) {
             const from = saved[id], c = { at: Number(from && from.at) || 0 };
-            for (const k of ['xp', 'rounds', 'wins', 'streak', 'kos', 'raids', 'blows']) c[k] = Math.max(0, Number(from && from[k]) || 0);
+            for (const k of ['xp', 'rounds', 'wins', 'streak', 'kos', 'raids', 'blows', 'kings', 'slays']) c[k] = Math.max(0, Number(from && from[k]) || 0);
             careers[id] = c;
           }
         } catch (_) {}
@@ -2302,6 +2305,7 @@
         if (c.streak >= 3) return `${c.streak} wins in a row`;
         if (c.wins >= 10) return 'Legend';
         if (c.blows >= 5) return 'Boss Slayer';
+        if (c.slays >= 3) return 'King Slayer';
         if (c.wins >= 3) return 'Champion';
         if (c.kos >= 200) return 'Hunter';
         return c.rounds >= 25 ? 'Veteran' : '';
@@ -2312,9 +2316,10 @@
         for (const r of all) {
           const c = careers[r.id] || (careers[r.id] = { xp: 0, rounds: 0, wins: 0, streak: 0, kos: 0, raids: 0, blows: 0, at: 0 });
           const before = levelOf(c), won = wins && r === champ, raids = r.raids || 0, blows = r.blows || 0;
+          c.kings = (c.kings || 0) + (r.king || 0); c.slays = (c.slays || 0) + (r.slay || 0);
           c.rounds += 1; c.kos += r.kos; c.raids += raids; c.blows += blows; c.at = Date.now();
           if (won) { c.wins += 1; c.streak += 1; } else if (wins) c.streak = 0; // missing a round doesn't end a streak; losing one does
-          c.xp += XP.round + Math.min(XP.maxKos, r.kos) * XP.ko + raids * XP.raid + blows * XP.finalBlow + (won ? XP.win : 0);
+          c.xp += XP.round + Math.min(XP.maxKos, r.kos) * XP.ko + raids * XP.raid + blows * XP.finalBlow + (r.king ? XP.king : 0) + (r.slay ? XP.slayer : 0) + (won ? XP.win : 0);
           if (levelOf(c) > before) ups.push({ r, level: levelOf(c) });
         }
         const ids = Object.keys(careers);
@@ -2379,6 +2384,12 @@
             up.textContent = `Level up: ${ups.slice(0, 3).map(({ r, level }) => `${Array.from(r.handle).slice(0, 10).join('')} ${level}`).join(', ')}${ups.length > 3 ? ` +${ups.length - 3} more` : ''}`;
             list.appendChild(up);
           }
+          if (kingNews) {
+            const line = document.createElement('div');
+            line.className = 'text-[17px] font-black text-amber-200';
+            line.textContent = kingNews;
+            list.appendChild(line);
+          }
           note.textContent = `${state.finalKo ? `Final KO: ${state.finalKo}. ` : ''}Next round starts soon!`;
           list.appendChild(note);
         }
@@ -2392,6 +2403,7 @@
         state.phase = 'PLAY';
         state.titanId = null;
         state.finalKo = '';
+        kingNews = ''; kingDone = false;
         state.round.clear();
         state.lastHeartbeatSec = -1;
         welcomes.length = 0;
@@ -3047,17 +3059,29 @@
       let waveDone = false, wavePending = false, waveNext = false; // reached this round, waiting to start, warning on screen
       let raidSize = 1; // bosses in the current raid
       function bossCount() { let n = 0; for (const b of BOSSES) if (state.tokens.has(b[0])) n++; return n; }
-      function queueBoss() { if (!bossCount()) bossPending = true; }
+      const KING_ON = !ENDLESS && state.roundDuration >= KING.quiet + BOSS.notBeforeSec + 60;
+      const quiet = () => KING_ON && state.timeLeft <= KING.quiet; // the finale is near: no other raids
+      let kingDone = false, kingPending = false, kingNext = false, kingNews = ''; // reached, waiting, warning on screen, line for the winners screen
+      let kingEscapes = 0;
+      const KING_KEY = 'kingdom_rumble_king_v1' + SUFFIX;
+      if (IS_LIVE_MODE) try { kingEscapes = Math.min(KING.maxEscapes, Math.max(0, Number(localStorage.getItem(KING_KEY)) || 0)); } catch (_) {}
+      function kingEnds(won, hero) {
+        kingEscapes = won ? 0 : Math.min(KING.maxEscapes, kingEscapes + 1);
+        kingNews = won ? `The King has fallen!${hero ? ` King Slayer: ${hero}` : ''}` : 'The King escaped. He returns stronger!';
+        if (IS_LIVE_MODE) try { localStorage.setItem(KING_KEY, String(kingEscapes)); } catch (_) {}
+      }
+      function queueBoss() { if (!bossCount() && !quiet()) bossPending = true; }
       // the host's !boss always gets an answer on screen, even when no raid can start yet
       function callBoss() {
         if (state.phase !== 'PLAY' || bossWarn > 0) return; // the winners screen, or the warning is already up
         if (bossCount()) { announce('A boss raid is already on!'); return; }
         if (state.timeLeft <= BOSS.notInLastSec) { announce(`No boss raid in the last ${fmtClock(BOSS.notInLastSec).replace(/^0/, '')}`); return; }
+        if (quiet()) { announce(kingDone ? 'No more boss raids this round' : `The Kingdom King comes at ${fmtClock(KING.at).replace(/^0/, '')}`); return; }
         queueBoss();
         const opens = state.roundDuration - BOSS.notBeforeSec;
         if (state.timeLeft > opens) announce(`Boss raid at ${fmtClock(opens)}`);
       }
-      function resetBoss() { bossPending = wavePending = waveNext = false; bossWarn = 0; bossLeft = 0; raidSize = 1; }
+      function resetBoss() { bossPending = wavePending = waveNext = kingPending = kingNext = false; bossWarn = 0; bossLeft = 0; raidSize = 1; }
 
       const playerCount = () => state.tokens.size - bossCount();
 
@@ -3077,23 +3101,23 @@
         return { players: n, avgHp: Math.round(avgHp), hp: Math.min(BOSS.maxHp, Math.max(BOSS.minHp, Math.round(raw / 50) * 50)) };
       }
 
-      function spawnBoss(wave = false) {
+      function spawnBoss(wave = false, king = false) {
         if (bossCount() || state.phase !== 'PLAY') return;
         resetBoss();
         const { players, hp: full } = raidScale();
-        raidSize = !wave ? 1 : state.packed || players >= WAVE.bigRoom ? 3 : 2;
-        const hp = raidSize === 1 ? full : Math.min(BOSS.maxHp, Math.max(BOSS.minHp, Math.round(full * WAVE.share[raidSize] / 50) * 50));
+        raidSize = !wave || king ? 1 : state.packed || players >= WAVE.bigRoom ? 3 : 2;
+        const hp = king ? Math.min(BOSS.maxHp, Math.round(Math.max(BOSS.minHp, full) * KING.hp * (1 + KING.grudge * kingEscapes) / 50) * 50) : raidSize === 1 ? full : Math.min(BOSS.maxHp, Math.max(BOSS.minHp, Math.round(full * WAVE.share[raidSize] / 50) * 50));
         for (let i = 0; i < raidSize; i++) {
-          const [id, handle, color, accent] = BOSSES[i];
+          const [id, handle, color, accent] = BOSSES[king ? 3 : i];
           const b = upsertToken({ userId: id, handle, isBoss: true });
-          b.color = color; b.accent = accent; b.hitters = new Set();
+          b.color = color; b.accent = accent; b.hitters = new Set(); b.dealt = new Map();
           b.score = hp; b.raidMax = hp; b.shield = 0; b.r = computeRadius(hp, true);
           b.x = state.worldW * (i + 1) / (raidSize + 1); b.y = state.worldH * (i % 2 ? 0.7 : raidSize > 1 ? 0.35 : 0.5);
           addShockwave(b.x, b.y, 190, accent);
         }
-        bossLeft = wave ? WAVE.seconds : BOSS.seconds;
+        bossLeft = king ? KING.seconds : wave ? WAVE.seconds : BOSS.seconds;
         bossAt = performance.now();
-        announce(raidSize > 1 ? `${raidSize} bosses, ${fmtNum(hp)} HP each! Win +${BOSS.reward}` : `Boss raid: ${players} vs ${fmtNum(hp)} HP! Win +${BOSS.reward}`);
+        announce(king ? `THE KING IS HERE: ${fmtNum(hp)} HP!` : raidSize > 1 ? `${raidSize} bosses, ${fmtNum(hp)} HP each! Win +${BOSS.reward}` : `Boss raid: ${players} vs ${fmtNum(hp)} HP! Win +${BOSS.reward}`);
         sfxTierUp();
       }
 
@@ -3108,22 +3132,29 @@
           waveDone = true;
           if (state.timeLeft > BOSS.notInLastSec) { wavePending = true; bossPending = false; bossMark = mark; } // takes the place of the 8-minute raid
         }
+        if (!KING_ON || state.timeLeft > KING.at + BOSS.warnSec) kingDone = false;
+        else if (!kingDone) { kingDone = true; if (state.timeLeft > KING.at - 30) kingPending = true; }
+        if (quiet()) bossPending = wavePending = false; // nothing may take the King's place
         if (SAFE_MODE) { // every 4 minutes, unless the host called a raid in the last 2
           if (mark !== bossMark) { if (mark > bossMark && playerCount() > 0 && performance.now() - bossAt > 120000) queueBoss(); bossMark = mark; }
         }
         if (bossCount()) {
           bossLeft -= elapsed;
           if (bossLeft <= 0) {
-            const many = bossCount() > 1, wait = wavePending;
+            const many = bossCount() > 1, wait = wavePending, king = state.tokens.has(KING.id), kingWait = kingPending;
             for (const b of BOSSES) state.tokens.delete(b[0]);
-            resetBoss(); wavePending = wait;
-            announce(many ? 'Boss raid over: they escaped!' : 'Boss raid over: it escaped!');
+            resetBoss(); wavePending = wait; kingPending = kingWait;
+            if (king) kingEnds(false);
+            announce(king ? 'The King escaped... this time!' : many ? 'Boss raid over: they escaped!' : 'Boss raid over: it escaped!');
           }
           return;
         }
         if (bossWarn > 0) {
           bossWarn -= elapsed;
-          if (bossWarn <= 0) { const late = wavePending; spawnBoss(waveNext || late); }
+          if (bossWarn <= 0) { const late = wavePending; spawnBoss(waveNext || late, kingNext); }
+        } else if (kingPending) {
+          kingPending = bossPending = wavePending = false;
+          if (playerCount() > 0) { kingNext = true; bossWarn = BOSS.warnSec; announce('The Kingdom King is coming! Get ready'); }
         } else if ((bossPending || wavePending) && playerCount() > 0 && state.roundDuration - state.timeLeft >= BOSS.notBeforeSec && state.timeLeft > BOSS.notInLastSec) {
           waveNext = wavePending;
           bossPending = wavePending = false;
@@ -3132,11 +3163,13 @@
         }
       }
 
+      const dealt = (boss, id, hit) => { if (boss.dealt) boss.dealt.set(id, (boss.dealt.get(id) || 0) + hit); }; // who did how much
       // players always damage the boss; the boss can hurt but never KO, and never gains HP
       function bossClash(boss, player, dmg) {
         if (!player.isBot) boss.hitters.add(player.id);
         const hit = Math.round(dmg * 2 * raidPower(player));
         boss.score = Math.max(0, boss.score - hit);
+        if (!player.isBot) dealt(boss, player.id, hit);
         player.score = Math.max(1, player.score - guarded(player, Math.min(BOSS.maxHit, dmg)));
         boss.r = computeRadius(boss.score, true);
         player.r = computeRadius(player.score, false);
@@ -3147,20 +3180,26 @@
       }
 
       function rewardRaid(killer, boss) {
+        const king = boss.id === KING.id;
+        const slayer = king ? [...boss.dealt].filter(([id]) => state.tokens.has(id)).sort((a, b) => b[1] - a[1]).map(([id]) => state.tokens.get(id))[0] : null;
         for (const id of boss.hitters) {
           const t = state.tokens.get(id);
           if (!t) continue;
           const rec = record(t);
           rec.raids = (rec.raids || 0) + 1;
+          if (king) { rec.king = (rec.king || 0) + 1; if (t === slayer) rec.slay = (rec.slay || 0) + 1; }
           if (killer && killer.id === id) rec.blows = (rec.blows || 0) + 1;
           t.score += BOSS.reward + (killer && killer.id === id ? BOSS.finalBlow : 0);
           t.r = computeRadius(t.score, false);
         }
-        const left = bossCount() - (state.tokens.has(boss.id) ? 1 : 0), n = boss.hitters.size;
+        const left = bossCount() - (state.tokens.has(boss.id) ? 1 : 0);
         const hero = killer ? Array.from(killer.handle).slice(0, 12).join('') : '';
-        announce(left ? `${boss.handle} down, ${left} left! ${n} get +${BOSS.reward}` : hero ? `${hero} beat the boss! ${n} get +${BOSS.reward} HP` : `Boss raid won! ${n} get +${BOSS.reward} HP`);
+        const best = slayer ? Array.from(slayer.handle).slice(0, 12).join('') : '';
+        if (king) kingEnds(true, best);
+        announce(king ? `King Slayer: ${best || hero}!` : left ? `${boss.handle} down, ${left} left! +${BOSS.reward}` : hero ? `${hero} beat the boss! +${BOSS.reward}` : `Boss raid won! +${BOSS.reward} HP`);
         fallen.push({ id: boss.id, x: boss.x, y: boss.y, r: boss.r, at: performance.now() });
         for (const size of [150, 240, 340]) addShockwave(boss.x, boss.y, size, size === 240 ? '#fde68a' : boss.accent);
+        if (slayer) { slayer.findPulse = 3; addShockwave(slayer.x, slayer.y, slayer.r + 120, '#f5c84c'); }
         if (killer) { killer.findPulse = 3; addShockwave(killer.x, killer.y, killer.r + 90, '#f5c84c'); }
         playTune(left ? EFFECT_TUNES.thanks : EFFECT_TUNES.victory);
         if (!left) { const wait = wavePending; resetBoss(); wavePending = wait; }
@@ -3214,7 +3253,7 @@
       const PACKED_OFF = URL_PARAMS.get('packed') === '0';
       // crowd size: quick growth to about 6,400 HP, then slower, so 100K still looks bigger than 10K
       const crowdSize = (hp) => hp < 6442 ? Math.max(0.85, Math.pow(Math.max(1, hp) / 150, 0.4)) : Math.min(6.5, 4.5 + 0.35 * Math.log2(hp / 6442));
-      const weight = (t) => t.isBoss ? [3.6, 3.6, 3.2, 2.9][raidSize] : crowdSize(t.score) * (t.id === state.titanId ? 1.25 : 1);
+      const weight = (t) => t.isBoss ? [3.6, 3.6, 3.2, 2.9][raidSize] * (t.id === KING.id ? 1.12 : 1) : crowdSize(t.score) * (t.id === state.titanId ? 1.25 : 1);
       function updatePacked(dt) {
         const n = Math.min(playerCount(), MAX_ON_SCREEN); // bosses don't make it a crowd
         const on = !PACKED_OFF && (n > 30 || (!!state.packed && n > 24)); // must be true or false
@@ -3645,6 +3684,21 @@
           d.shape('#3f0707', [[-0.48, 0.5], [0, 0.4, 0.48, 0.5], [0.34, 0.84, 0, 0.84], [-0.34, 0.84, -0.48, 0.5]]);
           for (const x of [-0.16, 0.16]) d.shape('#fff7ed', [[x - 0.08, 0.47], [x + 0.08, 0.47], [x, 0.63]]);
           for (const m of [1, -1]) d.shape('#fff7ed', [[m * 0.28, 0.72], [m * 0.52, 0.64, m * 0.52, 0.2], [m * 0.74, 0.62, m * 0.46, 0.86]], '#9a3412');
+        },
+        kingdom_king(g, d) { // skull king: gold crown with a ruby, red cloak collar, glowing red eyes
+          for (const m of [1, -1]) d.shape('#7f1d1d', [[m * 0.2, 0.9], [m * 0.9, 0.95, m * 1.3, 0.1], [m * 1.36, 0.95, m * 0.7, 1.3], [m * 0.3, 1.36, m * 0.1, 1.1]], '#f5c84c');
+          d.shape(d.fade('#fef3c7', '#a8875a'), [[0, -0.8], [0.84, -0.8, 0.88, -0.08], [0.86, 0.3, 0.56, 0.42], [0.56, 1, 0, 1.06], [-0.56, 1, -0.56, 0.42], [-0.86, 0.3, -0.88, -0.08], [-0.84, -0.8, 0, -0.8]], '#fff7ed');
+          for (const m of [1, -1]) {
+            d.shape('#1c0a04', [[m * 0.1, 0.02], [m * 0.3, -0.34, m * 0.72, -0.3], [m * 0.78, 0.16, m * 0.4, 0.22], [m * 0.16, 0.22, m * 0.1, 0.02]]);
+            d.eye(m * 0.42, -0.04, 0.17, 0.11, m * -0.3, '#fecaca', '#ef4444');
+            d.shape('rgba(68,32,10,0.4)', [[m * 0.54, 0.38], [m * 0.74, 0.3], [m * 0.52, 0.74]]);
+          }
+          d.shape('#1c0a04', [[0, 0.14], [0.14, 0.38], [0, 0.32], [-0.14, 0.38]]);
+          d.shape('#1c0a04', [[-0.42, 0.5], [0, 0.58, 0.42, 0.5], [0.36, 0.86, 0, 0.88], [-0.36, 0.86, -0.42, 0.5]]);
+          for (const x of [-0.27, -0.09, 0.09, 0.27]) { d.shape('#fff7ed', [[x - 0.08, 0.53], [x + 0.08, 0.53], [x + 0.06, 0.67], [x - 0.06, 0.67]]); d.shape('#e7d3a8', [[x - 0.07, 0.84], [x + 0.07, 0.84], [x + 0.06, 0.72], [x - 0.06, 0.72]]); }
+          d.shape(d.fade('#fff1a8', '#d97706'), [[-0.94, -0.42], [-1.1, -1.26], [-0.58, -0.9], [-0.4, -1.42], [0, -0.96], [0.4, -1.42], [0.58, -0.9], [1.1, -1.26], [0.94, -0.42], [0, -0.68, -0.94, -0.42]], '#fffbeb');
+          d.shape('#b45309', [[-0.94, -0.42], [0, -0.68, 0.94, -0.42], [0.96, -0.56], [0, -0.82, -0.96, -0.56]]);
+          for (const [x, y, c] of [[0, -0.84, '#ef4444'], [-0.56, -0.68, '#38bdf8'], [0.56, -0.68, '#38bdf8']]) d.shape(c, [[x, y - 0.15], [x + 0.13, y], [x, y + 0.15], [x - 0.13, y]], '#fff7ed');
         },
         frost_boss(g, d) { // ice golem with a crystal crown
           for (const [x, h, w] of [[-0.72, 1.12, 0.17], [0.72, 1.12, 0.17], [-0.38, 1.36, 0.19], [0.38, 1.36, 0.19], [0, 1.58, 0.22]]) {
@@ -4178,6 +4232,7 @@
         add('Boss wave now', () => { if (bossCount()) showToast('A raid is already on'); else spawnBoss(true); });
         add('Jump to 7:00 (boss wave)', () => { state.timeLeft = WAVE.at + 1; waveDone = false; });
         if (SANDBOX) add('Rose at once', gift('Rose', 1));
+        add('Jump to 2:40 (Kingdom King)', () => { state.timeLeft = KING.at + BOSS.warnSec + 5; waveDone = true; });
         add('Show all weapons', () => { const list = fighters(); WEAPONS.forEach((w, i) => { if (list[i]) list[i].score = w[0] + 100; }); });
         add('Give sample levels', () => { [1650, 6000, 16000, 26000, 230, 2100].forEach((xp, i) => { const t = fighters()[i]; if (t) careers[t.id] = { xp, rounds: 30, wins: [3, 12, 0, 5, 0, 0][i], streak: [3, 0, 0, 0, 0, 0][i], kos: 210, raids: 9, blows: i === 3 ? 6 : 0, at: Date.now() }; }); });
         add('Jump to last 35s', () => { state.timeLeft = Math.min(state.timeLeft, 35); });

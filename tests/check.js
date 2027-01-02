@@ -223,6 +223,20 @@ const SMALL = [2700, 725, 275, 122];
         for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 34) < 12 && Math.abs(d[i + 1] - 211) < 12 && Math.abs(d[i + 2] - 238) < 12) k++; return k; };
       const before = cyan(); say('u5', '!find'); pump(0.3); const on = cyan(); pump(5); const later = cyan(); pump(4); const after = cyan();
       return [on > 150 && later > 150 && before < 40 && after < 40, `arrow pixels: before ${before}, on ${on}, after 5 s ${later}, after 9 s ${after}`]; }, n))),
+    ...[['beaten', 12], ['beaten', 45], ['escapes', 12]].map(([how, n]) => check(`Kingdom King finale: ${how} (${n} players)`, async (p) => {
+      const r = await p.evaluate(([how, n]) => {
+        fill(n, [6000, 4000]); const s = __g.s, B = () => [...s.tokens.values()].filter((t) => t.isBoss), out = {};
+        s.timeLeft = 239; say('me', '!boss'); pump(40); out.quiet = B().length; s.timeLeft = 157; pump(1); out.early = B().length; pump(7.5);
+        const k = B()[0]; out.king = B().map((t) => t.handle).join(); out.at = Math.round(s.timeLeft); out.hp = k.raidMax;
+        if (how === 'beaten') { pump(4); k.score = 1; let i = 0; while (s.tokens.has(k.id) && i++ < 1200) pump(1 / 60); } else for (let i = 0; i < 95; i++) { if (s.tokens.has(k.id)) k.score = 1e7; pump(1); }
+        out.goneAt = Math.round(s.timeLeft); s.timeLeft = Math.max(31, Math.min(s.timeLeft, 100)); pump(3); say('me', '!boss'); pump(8); out.again = B().length;
+        const before = JSON.stringify(Object.values(__g.careers()).reduce((a, c) => a + (c.slays || 0), 0)); s.timeLeft = 0.2; pump(1);
+        out.podium = document.getElementById('podiumList').textContent.match(/The King[^!]*!( King Slayer: \w+)?/); out.podium = out.podium && out.podium[0];
+        out.slays = Object.values(__g.careers()).reduce((a, c) => a + (c.slays || 0), 0) - before; out.helped = Object.values(__g.careers()).filter((c) => c.kings).length; out.saved = Object.entries(localStorage).filter(([k]) => k.includes('king_v1')).map((e) => e[1]).join();
+        pump(20); s.timeLeft = 154.5; pump(7); out.next = (B()[0] || {}).raidMax; out.podiumNext = s.phase; return out; }, [how, n]);
+      const won = how === 'beaten';
+      return [r.quiet === 0 && r.early === 0 && r.king === 'KINGDOM KING' && r.at >= 147 && r.at <= 151 && r.again === 0 && r.next > 0 && (won ? r.slays === 1 && r.helped > 0 && /King Slayer/.test(r.podium) && r.saved === '0' : r.slays === 0 && r.helped === 0 && r.goneAt >= 30 && /escaped/.test(r.podium) && r.saved === '1'), JSON.stringify(r)];
+    })),
     check('HP rush: 10 s on screen, taps x3, then normal', (p) => p.evaluate(() => {
       const s = __g.s, text = () => { const e = document.getElementById('hostBanner'); return e.classList.contains('hidden') ? '' : e.textContent; };
       say('a', 'hi'); pump(9);
