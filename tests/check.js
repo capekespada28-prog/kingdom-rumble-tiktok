@@ -196,6 +196,12 @@ const SMALL = [2700, 725, 275, 122];
         worst = Math.max(worst, green / (d.length / 4));
       }
       return [worst < 0.02, `${Math.round(worst * 100)}% of the face covered at most`]; }, n))),
+    ...[10, 32, 45].map((n) => check(`fighters keep moving in round 2 (${n} players)`, (p) => p.evaluate((n) => {
+      const s = __g.s; fill(n); s.timeLeft = 0.2; pump(1); for (let i = 0; i < n; i++) say('u' + i, 'hi'); pump(25);
+      let path = 0, c = 0, last = new Map(), still = new Map();
+      for (let i = 0; i < 100; i++) { pump(0.1); for (const t of s.tokens.values()) { const q = last.get(t.id); if (q) { const d = Math.hypot(t.x - q[0], t.y - q[1]) * s.zoom; path += d; c++; still.set(t.id, (still.get(t.id) || 0) + d); } last.set(t.id, [t.x, t.y]); } }
+      const speed = Math.round(path / c * 10), slowest = Math.round(Math.min(...still.values()) / 10);
+      return [s.phase === 'PLAY' && s.timeLeft > 800 && s.tokens.size >= n && speed > 60 && slowest > 25, `average ${speed} px/s, slowest fighter ${slowest} px/s, ${s.tokens.size} fighters`]; }, n))),
     check('HP rush: 10 s on screen, taps x3, then normal', (p) => p.evaluate(() => {
       const s = __g.s, text = () => { const e = document.getElementById('hostBanner'); return e.classList.contains('hidden') ? '' : e.textContent; };
       say('a', 'hi'); pump(9);
